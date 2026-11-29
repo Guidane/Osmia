@@ -101,8 +101,8 @@ def device_form(request, pk=None):
 @login_required
 @require_POST
 def device_delete(request, pk):
-    """The device, with its connectors and versions. Not while a setup has it, nor while there are records of it
-    (one built or bought: retire those)."""
+    """The device archived, with its connectors and versions (``web.archive``). Not while a setup has it, nor while
+    there are records of it (one built or bought: retire those)."""
     item = get_object_or_404(Device, pk=pk)
     setups = sorted({str(p.setup) for p in item.placements.select_related('setup')})
     if setups:
@@ -112,9 +112,10 @@ def device_delete(request, pk):
     if made:
         messages.error(request, f'There are records of {item} ({", ".join(t or "?" for t in made)}): it stays.')
         return redirect(item)
-    with transaction.atomic():
-        item.delete()
-    messages.success(request, f'{item} is deleted.')
+    from web.archive import archived_or_said
+    if not archived_or_said(request, item):
+        return redirect(item)
+    messages.success(request, f'{item} is archived (your name → Archive, to restore).')
     return redirect('devices:list')
 
 
@@ -246,9 +247,10 @@ def connectors_copy(request, pk):
 @login_required
 @require_POST
 def connector_delete(request, pk, connector):
+    from web.archive import archived_or_said
     item = get_object_or_404(Connector, pk=connector, device_id=pk)
-    item.delete()
-    messages.success(request, f'{item.designator} is taken away.')
+    if archived_or_said(request, item):
+        messages.success(request, f'{item.designator} is archived, with its pins (your name → Archive, to restore).')
     return redirect('devices:device', pk)
 
 

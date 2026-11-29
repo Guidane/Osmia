@@ -51,9 +51,17 @@ class FileTests(MediaBase):
         self.assertIn('sandbox', shown['Content-Security-Policy'])
         on_disk = Path(self.media) / back.file.name
         self.assertTrue(on_disk.exists())
-        self.client.post(reverse('web:file_remove', args=[back.pk]))
-        self.assertFalse(on_disk.exists())
+        self.client.post(reverse('web:file_remove', args=[back.pk]))                    # archived: on the disk still
+        self.assertTrue(on_disk.exists())
         self.assertIsNone(preview_of(self.plug))
+        from web.models import Archived
+        entry = Archived.objects.get()
+        self.client.post(reverse('web:archive'), {'entry': entry.pk, 'action': 'restore'})
+        self.assertEqual(preview_of(self.plug), back)                                   # back as it was
+        self.client.post(reverse('web:file_remove', args=[back.pk]))
+        self.client.post(reverse('web:archive'), {'entry': Archived.objects.get().pk, 'action': 'delete'})   # for good
+        self.assertFalse(on_disk.exists())
+        self.assertFalse(Archived.objects.exists())
 
     def test_files_and_pages_go_with_what_is_deleted(self):
         definition = ItemDefinition.objects.create(number='GONE-1')

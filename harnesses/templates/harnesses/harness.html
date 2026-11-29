@@ -27,7 +27,7 @@
   </nav>
 
   <div class="browser-middle">
-    <div data-panel="pinout" data-wide>
+    <div data-panel="pinout" data-wide="notes">
       <section class="card flush">
         <div class="pinout-draw" id="pinout-draw" data-url="{% url 'harnesses:pinout_draw' harness.pk %}" data-csrf="{{ csrf_token }}"><div class="set-chips" id="set-chips"></div><svg id="pinout-drawing" class="pinout-drawing" role="img" aria-label="The pinout drawn"></svg></div>
         {{ drawing|json_script:"pinout-data" }}{{ family_picker }}
@@ -118,14 +118,105 @@
         <dt>Built</dt><dd>{{ units|length }}</dd>
       </dl>
     </div>
-    {% include "web/_notes.html" with notes=harness.notes owner=harness %}{% side harness %}
+    {% include "web/_notes.html" with notes=harness.notes owner=harness %}
+    <section class="card wire-card" data-wire-detail>   {# the wires picked in the pinout: their details #}
+      <h3>Wire</h3>
+      <div data-wire-detail-body><p class="muted small">Click a contact, or where a set or a wire runs, to see its details here.</p></div>
+    </section>{% side harness %}
   </aside>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{% fresh 'harnesses/pinout.js' %}"></script><script src="{% fresh 'harnesses/bundle.js' %}"></script><script>
-  var COLOURS = {black: '#1f2937', brown: '#92400e', red: '#ef4444', orange: '#f97316', yellow: '#facc15', green: '#22c55e', blue: '#3b82f6',
-                 violet: '#8b5cf6', grey: '#9ca3af', white: '#f3f4f6', 'green/yellow': 'linear-gradient(90deg,#22c55e 50%,#facc15 50%)'};
-  document.querySelectorAll('.wire-colour').forEach(function (s) { s.style.background = COLOURS[s.dataset.colour] || 'transparent'; });
+  var COLOURS = WireColours.HEX;   // (a striped one: WireColours.paint)
+  (function () {   // the Wire card: the details of each wire picked in the pinout
+    var body = document.querySelector('[data-wire-detail-body]'), card = document.querySelector('[data-wire-detail]');
+    if (!body) return;
+    function row(dl, label, value) {
+      if (value === '' || value === null || value === undefined) return;
+      var dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = label;
+      if (value instanceof Node) dd.appendChild(value); else dd.textContent = value;
+      dl.append(dt, dd);
+    }
+    document.addEventListener('pinout-picked', function (ev) {
+      var d = ev.detail, names = {}, spliced = {};
+      d.data.ends.forEach(function (e) { names[e.id] = e.designator; });
+      d.spliced.forEach(function (k) { spliced[k] = true; });
+      body.replaceChildren();
+      card.classList.toggle('picked', d.wires.length > 0);
+      if (!d.wires.length) {
+        body.innerHTML = '<p class="muted small">Click a contact, or where a set or a wire runs, to see its details here.</p>';
+        return;
+      }
+      if (d.wires.length > 1) {
+        var n = document.createElement('p');
+        n.className = 'small muted';
+        n.textContent = d.wires.length + ' wires' + ((d.splices || []).length ? ', ' + d.splices.length + ' splice' + (d.splices.length > 1 ? 's' : '') : '');
+        body.appendChild(n);
+      }
+      var spliceNamed = {};   // "end:pin" of each splice picked: "Splice 1"
+      function colourWord(colour) {
+        var c = document.createElement('span');
+        c.className = 'wc-word small';
+        c.textContent = colour;
+        return WireColours.dress(c, colour);
+      }
+      (d.splices || []).forEach(function (sp) {   // a splice: its own stretch, from its contact to it
+        var label = sp.name.replace('S', 'Splice '), sw = sp.w, lead = d.leadAt(sp.end, sp.pin);
+        spliceNamed[sp.end + ':' + sp.pin] = label;
+        var box = document.createElement('div'), head = document.createElement('div'), dl = document.createElement('dl');
+        box.className = 'wire-detail splice-detail';
+        box.setAttribute('data-splice-detail', sp.name);
+        head.className = 'wire-detail-head';
+        head.textContent = names[sp.end] + ':' + sp.pin + ' → ' + label;
+        dl.className = 'details';
+        row(dl, 'Purpose', sw.signal);
+        if (lead) row(dl, 'Lead', colourWord(lead));
+        else if (sw.colour) row(dl, 'Colour', colourWord(sw.colour));
+        row(dl, 'Gauge', sw.gauge);
+        row(dl, 'Set', sw.set ? sw.set.replace(/^splice:/, '') + (sw.type ? ' · ' + sw.type.toLowerCase() : '') : '');
+        row(dl, 'Group', sw.group);
+        row(dl, 'Wires', sp.count + (sp.count === 1 ? ' (spliced to its lead)' : ''));
+        box.append(head, dl);
+        body.appendChild(box);
+      });
+      function at(end, pin) { return spliceNamed[end + ':' + pin] || names[end] + ':' + pin; }   // (a splice: its name)
+      d.wires.forEach(function (w) {
+        var box = document.createElement('div'), head = document.createElement('div'), dl = document.createElement('dl');
+        box.className = 'wire-detail';
+        box.setAttribute('data-wire-detail-of', w.id);
+        head.className = 'wire-detail-head';
+        var fromSplice = !!spliceNamed[w.to + ':' + w.to_pin] && !spliceNamed[w.from + ':' + w.from_pin];   // (the splice first)
+        var a = fromSplice ? at(w.to, w.to_pin) : at(w.from, w.from_pin);
+        var b = fromSplice ? at(w.from, w.from_pin) : (w.to_pin ? at(w.to, w.to_pin) : names[w.to] || '—');
+        head.textContent = a + ' → ' + b;
+        dl.className = 'details';
+        row(dl, 'Purpose', w.signal + (w.to_signal && w.to_signal !== w.signal ? ' → ' + w.to_signal : ''));
+        if (w.colour) {
+          var c = document.createElement('span');
+          c.className = 'wc-word small';
+          c.textContent = w.colour;
+          row(dl, 'Colour', WireColours.dress(c, w.colour));
+        }
+        row(dl, 'Gauge', w.gauge);
+        row(dl, 'Length', w.length ? w.length + ' mm' : '');
+        row(dl, 'Wire', w.what);
+        row(dl, 'Set', w.set ? w.set + (w.type ? ' · ' + w.type.toLowerCase() : '') : '');
+        row(dl, 'Group', w.group);
+        if (w.from_bare || w.to_bare) row(dl, 'Unshielded', [w.from_bare ? names[w.from] + ' ' + w.from_bare + ' mm' : '',
+                                                         w.to_bare ? names[w.to] + ' ' + w.to_bare + ' mm' : ''].filter(Boolean).join(' · '));
+        [[w.from, w.from_pin], [w.to, w.to_pin]].forEach(function (p) {   // a connector's wire lead (a splice: said above)
+          if (!p[1]) return;
+          var key = p[0] + ':' + p[1], lead = d.leadAt(p[0], p[1]);
+          if (spliceNamed[key]) return;
+          if (lead) row(dl, names[p[0]] + ':' + p[1], spliced[key] ? 'its ' + lead + ' lead, spliced to this wire' : 'its ' + lead + ' lead itself');
+          else if (spliced[key]) row(dl, names[p[0]] + ':' + p[1], 'a splice');
+        });
+        box.append(head, dl);
+        body.appendChild(box);
+      });
+    });
+  })();
   var drawn = document.getElementById('pinout-data'), pinout = null, bundle = null;
   if (drawn) {   // the pinout and the bundle drawn from the same, each told when the other changes it
     var start = JSON.parse(drawn.textContent), place = document.getElementById('pinout-draw');

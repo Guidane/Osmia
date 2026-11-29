@@ -1,5 +1,19 @@
+{% if archived_effects %}<section class="card archived-effects" data-archived-effects>
+  <h3>⚠ Archived</h3>
+  <ul class="small">{% for e in archived_effects %}<li>
+    {% if e.out %}<b>{{ e.what }}</b> was{% else %}<b>{{ e.what }}</b> is empty: {{ e.title }} was{% endif %}
+    {% if e.entry %}archived {{ e.at|timesince }} ago{% if e.entry.archived_by %} by {{ e.entry.archived_by }}{% endif %}{% if e.out %} and taken out of it{% endif %}.
+      <a href="{% url 'web:archive' %}#archived-{{ e.entry.pk }}">Restore it</a>{% if not e.out %} or choose another{% endif %}.
+    {% else %}deleted for good{% if e.out %} and taken out of it{% endif %}.{% endif %}
+    <form method="post" action="{% url 'web:forget_effect' e.pk %}" class="inline-form">{% csrf_token %}<button class="btn small ghost"
+      title="Don't say it any more{% if e.ghost %} (and no faded drawing){% endif %}" aria-label="Dismiss">✕</button></form></li>{% endfor %}</ul>
+</section>
+{% endif %}
 {% include "web/_files.html" %}
 <section class="card flush docs-card">
   <div class="card-head"><h3>Documentation</h3><a class="btn small" href="{% url 'web:page_new' %}?kind={{ kind }}&amp;pk={{ thing.pk }}">＋ Page</a></div>
   {% if pages %}<ul class="page-tree pad">{% for p, depth in pages %}<li style="--depth:{{ depth }}"><a href="{{ p.get_absolute_url }}">📄 {{ p.title }}</a></li>{% endfor %}</ul>{% endif %}
 </section>
+<form method="post" action="{% url 'web:archive_thing' kind thing.pk %}" class="archive-it"
+  data-confirm="Archive {{ thing }}, with all that belongs to it? It is kept in the Archive (your name → Archive), to restore.">{% csrf_token %}
+  <button class="btn small ghost" data-archive>🗄 Archive</button></form>

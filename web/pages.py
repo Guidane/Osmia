@@ -11,7 +11,6 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .files import delete_files_of
 from .markup import clean
 from .models import Page, PageVersion
 from .things import KINDS, files_of, kind_of, owner_of, pages_of, thing, tree
@@ -148,14 +147,13 @@ def page_edit(request, pk):
 @login_required
 @require_POST
 def page_delete(request, pk):
-    """The page and the pages under it, with their files."""
+    """The page archived, with the pages under it and their files (``web.archive``)."""
+    from .archive import archived_or_said
     item = get_object_or_404(Page, pk=pk)
     back = item.parent.get_absolute_url() if item.parent else (item.owner.get_absolute_url() if item.owner else reverse('web:docs'))
-    with transaction.atomic():
-        for p in [item] + item.below():
-            delete_files_of(p)
-        item.delete()
-    messages.success(request, f'{item} is deleted.')
+    if not archived_or_said(request, item):
+        return redirect(item)
+    messages.success(request, f'{item} is archived, with the pages under it (your name → Archive, to restore).')
     return redirect(back)
 
 

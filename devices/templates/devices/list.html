@@ -26,7 +26,7 @@
           <td class="small">{{ d.manufacturer }}{% if d.model %} · {{ d.model }}{% endif %}</td>
           <td class="num">{{ d.n_connectors }}</td><td class="num">{{ d.n_units }}</td>
           <td class="small">{% if d.version %}v{{ d.version }}{% else %}<span class="badge">Not saved</span>{% endif %}</td>
-          <td class="num"><form method="post" action="{% url 'devices:delete' d.pk %}" data-confirm="Delete {{ d.number }} {{ d.name }}, with its connectors?{% if d.n_units %} Its assets are kept.{% endif %}">{% csrf_token %}<button class="btn small ghost" title="Delete">✕</button></form></td>
+          {% include "web/_archive_cell.html" with thing=d kind="device" %}
         </tr>{% empty %}<tr><td colspan="8" class="empty small">{% if q or origin %}No devices match.{% else %}No devices yet.{% endif %}</td></tr>{% endfor %}
       </table>
     </div>

@@ -15,20 +15,19 @@
   <a class="btn" href="{% url 'setups:edit' setup.pk %}">Change</a></div>
 {% if problems %}<div class="flash warning"><b>To look at:</b><ul class="tight">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
 
-<div class="browser" data-sections>
+<div class="browser top-tabs" data-sections>
   <nav class="card browser-tree" aria-label="{{ setup }}">
-    {% if setup.in_project %}<a href="{{ setup.in_project.get_absolute_url }}"><span>📁 {{ setup.in_project.code|default:setup.in_project.name }}</span><span class="muted small"></span></a>{% endif %}
-    <a href="#diagram" data-section="diagram" class="tree-head" style="--depth: {% if setup.in_project %}1{% else %}0{% endif %}"><span>{{ setup }}</span><span class="muted small"></span></a>
-    <a href="#devices" data-section="devices" style="--depth: {% if setup.in_project %}2{% else %}1{% endif %}"><span>Devices</span><span class="muted small">{{ placed_devices|length }}</span></a>
-    <a href="#harnesses" data-section="harnesses" style="--depth: {% if setup.in_project %}2{% else %}1{% endif %}"><span>Harnesses</span><span class="muted small">{{ harness_rows|length }}</span></a>
-    <a href="#requests" data-section="requests" style="--depth: {% if setup.in_project %}2{% else %}1{% endif %}"><span>Harness requests</span><span class="muted small">{{ requests|length }}</span></a>
-    {% for s in siblings %}<a href="{{ s.get_absolute_url }}" style="--depth: 1"><span>{{ s }}</span><span class="muted small"></span></a>{% endfor %}
+    <a href="#diagram" data-section="diagram"><span>Diagram</span><span class="muted small"></span></a>
+    <a href="#devices" data-section="devices"><span>Devices</span><span class="muted small">{{ placed_devices|length }}</span></a>
+    <a href="#harnesses" data-section="harnesses"><span>Harnesses</span><span class="muted small">{{ harness_rows|length }}</span></a>
+    <a href="#requests" data-section="requests"><span>Harness requests</span><span class="muted small">{{ requests|length }}</span></a>
   </nav>
 
   <div class="browser-middle">
-    <div data-panel="diagram" data-wide>
+    <div data-panel="diagram" data-wide="notes">
     <div class="card flush diagram-card">
       <div class="card-head"><h3>Diagram</h3><span class="spacer"></span>
+        <span class="segmented" data-diagram-modes><button type="button" class="btn small on" data-mode="view">View</button><button type="button" class="btn small" data-mode="edit">Edit</button></span>
         <span class="zoom"><button type="button" class="btn small" data-zoom="out" title="Zoom out">−</button><button type="button" class="btn small" data-zoom="in" title="Zoom in">＋</button><button type="button" class="btn small" data-zoom="fit" title="Show all">Fit</button></span></div>
       <svg id="diagram" class="diagram" role="img" aria-label="Devices and the harnesses between them"></svg>
       {% if not diagram.devices %}<p class="empty small">No devices yet: add one under Devices.</p>{% endif %}
@@ -141,9 +140,14 @@
         <dt>Department</dt><dd>{{ setup.department|link|default:"—" }}</dd>
         <dt>Devices</dt><dd>{{ placed_devices|length }}</dd>
         <dt>Harnesses</dt><dd>{{ harness_rows|length }}</dd>
+        {% if siblings %}<dt>Also in the project</dt><dd>{% for s in siblings %}<a href="{{ s.get_absolute_url }}">{{ s }}</a>{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}
       </dl>
     </div>
-    {% side setup %}
+    <section class="card diagram-pick" data-diagram-pick hidden>   {# a harness or device clicked in the diagram: its details #}
+      <div class="diagram-pick-head"><button type="button" class="btn small ghost" data-close title="Close">✕</button></div>
+      <div data-diagram-pick-body></div>
+    </section>
+    {% include "web/_notes.html" with notes=setup.notes owner=setup %}{% side setup %}
   </aside>
 </div>
 {% endblock %}
@@ -152,8 +156,8 @@
 <script>
   Diagram.draw(document.getElementById('diagram'), JSON.parse(document.getElementById('diagram-data').textContent), {
     url: "{% url 'setups:change' setup.pk %}", csrf: window.OSMIA_CSRF,
-    zoom: document.querySelectorAll('[data-zoom]'), pinout: document.getElementById('pinout'),
-    connect: document.getElementById('connect') });
+    zoom: document.querySelectorAll('[data-zoom]'), modes: document.querySelector('[data-diagram-modes]'), pinout: document.getElementById('pinout'),
+    connect: document.getElementById('connect'), card: document.querySelector('[data-diagram-pick]') });
 </script>
 <script src="{% fresh 'web/sections.js' %}"></script>
 {% endblock %}

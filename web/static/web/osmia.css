@@ -282,11 +282,11 @@ ul.tight { margin: 4px 0 0; padding-left: 18px; }
 .pinout-draw { padding: 8px 10px; border-bottom: 1px solid var(--border); overflow-x: hidden; }
 .set-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
 .set-chips .spacer { flex: 1; }
-.set-chips .segmented { display: inline-flex; gap: 0; }
-.set-chips .segmented .btn { border-radius: 0; }
-.set-chips .segmented .btn:first-child { border-radius: 6px 0 0 6px; }
-.set-chips .segmented .btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
-.set-chips .btn.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.segmented { display: inline-flex; gap: 0; }
+.segmented .btn { border-radius: 0; }
+.segmented .btn:first-child { border-radius: 6px 0 0 6px; }
+.segmented .btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.set-chips .btn.on, .segmented .btn.on { background: var(--brand); color: #fff; border-color: var(--brand); }
 .pinout-drawing { display: block; width: 100%; }
 .pinout-drawing .pd-title { font: 600 13px system-ui, sans-serif; fill: var(--text); }
 .pinout-drawing .pd-sub, .pinout-drawing .pd-signal { font: 11px system-ui, sans-serif; fill: var(--muted); }
@@ -343,7 +343,7 @@ ul.tight { margin: 4px 0 0; padding-left: 18px; }
 .pinout-drawing .pd-tools .pd-shielded { display: inline-flex; align-items: center; gap: 3px; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; height: 22px; font-size: 11px; white-space: nowrap; cursor: pointer; }
 .pinout-drawing .pd-tools .pd-shielded input { margin: 0; }
 .pinout-drawing .pd-tools .pd-shielded.off { color: var(--muted); cursor: default; }
-.pinout-drawing .pd-tools select.pd-colour { width: 98px; }
+.pinout-drawing .pd-tools .pd-colour { width: 98px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pinout-drawing .pd-tag rect { fill: var(--panel); stroke: var(--muted); stroke-width: 1; }
 .pinout-drawing .pd-length rect { stroke-dasharray: 3 2; }
 .pinout-drawing .pd-label rect { fill: var(--panel-2); stroke: var(--text); }
@@ -574,6 +574,7 @@ tr.muted > td > a { color: var(--muted); }
 .brief-head { display: flex; align-items: center; gap: 6px; }
 .brief-head h3 { margin: 0; }
 .brief-what { margin: 4px 0 8px; }
+.brief-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .brief .main-image { margin: 6px 0; display: flex; justify-content: center; }
 .brief .main-image img, .brief .main-image a { float: none; margin: 0; max-width: 100%; max-height: 160px; }
 .brief-tiles { grid-template-columns: 1fr 1fr; }
@@ -608,6 +609,13 @@ tr.muted > td > a { color: var(--muted); }
 /* the tree as tabs across the top (a harness): the panel takes the width the tree had */
 .browser.top-tabs, .browser.top-tabs.wide { grid-template-columns: minmax(0, 1fr) 360px; }
 .browser.top-tabs.wide { grid-template-columns: minmax(0, 1fr); }
+/* a wide panel with the thing's Notes card beside it (the pinout); not while the drawing is edited (its boxes need the room) */
+.browser.top-tabs.wide.notes-side { grid-template-columns: minmax(0, 1fr) 280px; }
+.browser.wide.notes-side > [data-detail] { display: block; }
+.browser.notes-side > [data-detail] [data-home] > :not([data-notes]):not(.archive-it):not(.archived-effects):not([data-wire-detail]):not([data-diagram-pick]), .browser.notes-side > [data-detail] [data-picked] { display: none; }
+.browser.top-tabs.wide.notes-side:has(.pinout-drawing.editing) { grid-template-columns: minmax(0, 1fr); }
+.browser.wide.notes-side:has(.pinout-drawing.editing) > [data-detail] { display: none; }
+.browser.notes-side > [data-detail] [data-home] > [data-notes] { margin: 0; border: 0; padding: 0; }   /* (the pane is its card) */
 .browser.top-tabs > .browser-tree { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; position: static;
   max-height: none; overflow: visible; }
 .browser.top-tabs > .browser-tree a { padding: 5px 12px; border-left: 0; border-radius: var(--radius); gap: 6px; }
@@ -700,3 +708,56 @@ tr.muted > td > a { color: var(--muted); }
 .pd-mark-pop .pd-pop-error:empty { display: none; }
 .pd-mark-pop .pd-pop-actions { display: flex; gap: 6px; }
 .bundle-lines .pd-bmark-leader { stroke: var(--muted); stroke-width: 1; }
+.archive-it { margin: 12px 0 0; text-align: right; }   /* a thing's 🗄 Archive, under its side cards */
+.btn.danger { color: var(--danger); }
+.archive-cell { white-space: nowrap; width: 1%; }
+.btn.archive-row { padding: 2px 8px; font-size: 17px; line-height: 1.2; }   /* a list row's 🗄: big enough to hit */
+.archived-effects { border-left: 3px solid var(--danger); margin-bottom: 12px; }
+.archived-effects h3 { margin: 0 0 6px; font-size: 13px; color: var(--danger); }
+.archived-effects ul { margin: 0; padding-left: 16px; }
+:target > td { background: var(--hover, #fff6d6); }
+
+/* Wire leads (a pigtail): each contact in its lead's colour, a lead neither spliced nor wired ringed red */
+.pinout-drawing .pd-pin.lead circle { stroke: #374151; stroke-width: 1.5; }
+.pinout-drawing .pd-pin.lead.loose circle { stroke: var(--danger); stroke-width: 3; stroke-dasharray: 4 2; }
+
+/* Wire colours (web/colours.js): a word in its colour (stripes and all), the popup of three columns */
+.wc-dressed { border-color: rgba(0, 0, 0, .25) !important; text-shadow: 0 0 2px rgba(0, 0, 0, .35); }
+.wc-dressed[style*="color: rgb(31, 41, 55)"] { text-shadow: 0 0 2px rgba(255, 255, 255, .8); }
+.wc-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .25); vertical-align: -1px; }
+.wc-swatch.none { background: repeating-linear-gradient(45deg, transparent 0 3px, var(--border) 3px 4px) !important; }
+dialog.wc-picker { padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text);
+  box-shadow: var(--shadow); min-width: 420px; }
+dialog.wc-picker::backdrop { background: rgba(0, 0, 0, .3); }
+.wc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.wc-word { display: inline-block; padding: 3px 12px; border-radius: 4px; font-weight: 600; border: 1px solid var(--border); min-width: 90px; text-align: center; }
+.wc-columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.wc-columns h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.wc-columns > div > div { display: flex; flex-direction: column; gap: 3px; }
+.wc-choice { display: block; width: 100%; padding: 3px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel);
+  color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.wc-choice.on { outline: 3px solid var(--brand); outline-offset: 1px; font-weight: 700; }
+.wc-choice:disabled { opacity: .25; cursor: default; }
+.wc-actions { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.wc-actions .spacer { flex: 1; }
+.btn.wc-button:disabled { opacity: .75; }
+.pd-tools .btn.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+/* a contact in a striped colour: its number outlined, to read on the stripes */
+.pinout-drawing .striped .pd-num, .conn-contact.striped .pd-num { fill: #fff !important; paint-order: stroke; stroke: rgba(17, 24, 39, .85); stroke-width: 3px; stroke-linejoin: round; }
+
+/* The Export page: what to export, one under another */
+.export-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.export-list li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.export-list label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+
+/* The harness page's Wire card (beside the pinout, under Notes): the wires picked, each its details */
+.browser:not(.notes-side) [data-wire-detail] { display: none; }
+.wire-card { margin-top: 12px; }
+.wire-card h3 { margin: 0 0 6px; font-size: 13px; }
+.wire-card.picked { border-left: 3px solid #b45309; }
+.wire-detail + .wire-detail { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.wire-detail-head { font-weight: 700; margin-bottom: 4px; }
+.wire-detail .details { margin: 0; }
+.wire-card .wc-word { min-width: 0; padding: 1px 8px; }
+.splice-detail .wire-detail-head::before { content: '◆ '; color: #0ea5e9; }

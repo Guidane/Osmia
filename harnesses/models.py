@@ -12,7 +12,19 @@ from inventory.models import ItemDefinition, DefinitionOrFamily, definition_or_f
 from web.models import Version
 
 SET_TYPES = PIN_SET_TYPES + ['Shield']   # a shield's drain wire too
-COLOURS = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey', 'white', 'green/yellow']
+# a wire's (or a lead's) colour: one of the base colours, or a base colour with one or two stripes round it ("white/red",
+# "white/blue/red"; the earth's "green/yellow")
+BASE_COLOURS = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey', 'white', 'pink', 'turquoise']
+COLOURS = BASE_COLOURS + ['green/yellow']   # (the ones to pick from at once)
+
+
+def wire_colour(text):
+    """``text`` as a wire colour ("white/red": base colour, then its stripes, at most two): '' when it isn't one."""
+    parts = [p.strip().lower() for p in str(text or '').split('/')]
+    parts = ['grey' if p == 'gray' else 'violet' if p == 'purple' else p for p in parts]
+    if not parts or len(parts) > 3 or any(p not in BASE_COLOURS for p in parts) or len(set(parts)) < len(parts):
+        return ''
+    return '/'.join(parts)
 
 
 class Harness(models.Model):
@@ -21,8 +33,8 @@ class Harness(models.Model):
         RELEASED = 'released', 'Released'
         OBSOLETE = 'obsolete', 'Obsolete'
 
-    setup = models.ForeignKey('setups.Setup', on_delete=models.PROTECT, related_name='harnesses', verbose_name='setup',
-                              null=True, blank=True)   # (a harness on its own, in no setup, too)
+    setup = models.ForeignKey('setups.Setup', on_delete=models.SET_NULL, related_name='harnesses', verbose_name='setup',
+                              null=True, blank=True)   # (a harness on its own, in no setup, too: its setup archived, it stays)
     number = models.CharField(max_length=20, unique=True, editable=False)
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
@@ -69,10 +81,22 @@ class Harness(models.Model):
         for wires in joined.values():
             if len(wires) > 1:
                 found.append((wires[1], f'{wires[0]} is there {len(wires)} times.'))
+        used = {(e, p.lower()) for pair in joined for e, p in pair}
+        for end in self.ends.select_related('definition__family', 'family', 'branch__family'):   # every wire lead used
+            loose = [f'{n} ({c})' for n, c in (lead_colours(end) or {}).items() if (end.pk, n.lower()) not in used]
+            if loose:
+                many = len(loose) > 1
+                found.append((end, f'{end.designator}: lead{"s" if many else ""} {", ".join(loose)} {"are" if many else "is"} neither '
+                                   'spliced nor connected to another connector.'))
         return found
 
+    def leads(self):
+        """Its ends' wire leads: {end id: {contact: colour}} (the ends that have them)."""
+        return {e.pk: found for e in self.ends.select_related('definition__family', 'family', 'branch__family')
+                if (found := lead_colours(e)) is not None}
+
     def snapshot(self):
-        splices = [s for s in self.splices.select_related('end') if s.wire_set or s.wire_group or s.bare is not None or s.splice_bare is not None]
+        splices = [s for s in self.splices.select_related('end') if s.wire_set or s.wire_group or s.bare is not None or s.splice_bare is not None or s.lead]
         return {'name': self.name, 'description': self.description, 'notes': self.notes,
                 'ends': [{'designator': e.designator, 'definition': e.used_name} for e in self.ends.select_related('definition', 'family')],
                 'wires': [{'from': w.from_end.designator, 'from_pin': w.from_pin, 'to': w.to_end.designator, 'to_pin': w.to_pin,
@@ -90,7 +114,8 @@ class Harness(models.Model):
                 **({'bundle': self.bundle()} if self.has_bundle() else {}),
                 **({'splices': [{'at': s.end.designator, 'pin': s.pin, 'set': s.wire_set, 'set_type': s.set_type, 'group': s.wire_group,
                                  **({'bare': str(s.bare)} if s.bare is not None else {}),
-                                 **({'splice_bare': str(s.splice_bare)} if s.splice_bare is not None else {})}
+                                 **({'splice_bare': str(s.splice_bare)} if s.splice_bare is not None else {}),
+                                 **({'lead': True} if s.lead else {})}
                                 for s in splices]}
                    if splices else {})}   # (only when there are: older versions have none)
 
@@ -147,7 +172,7 @@ class Harness(models.Model):
                 HarnessSplice.objects.create(harness=self, end=ends[s['at']], pin=s['pin'], wire_set=s.get('set', ''),
                                              set_type=s.get('set_type') or 'Straight', wire_group=s.get('group', ''),
                                              bare=Decimal(s['bare']) if s.get('bare') else None,
-                                             splice_bare=Decimal(s['splice_bare']) if s.get('splice_bare') else None)
+                                             splice_bare=Decimal(s['splice_bare']) if s.get('splice_bare') else None, lead=bool(s.get('lead')))
         self.groups.all().delete()
         for g in data.get('groups', []):
             HarnessGroup.objects.create(harness=self, name=g['name'], length=Decimal(g['length']) if g.get('length') else None,
@@ -158,6 +183,32 @@ class Harness(models.Model):
                 line = HarnessItem(harness=self, quantity=Decimal(i['quantity']), note=i.get('note', ''))
                 line.used = found
                 line.save()
+
+
+def lead_colours(end):
+    """The wire leads of a harness end's connector (a pigtail): {contact: colour}; None when it has contacts."""
+    from inventory.faces import face_of, leads_of
+    return leads_of(face_of(end.used))
+
+
+def lead_wires(data):
+    """The wires of ``data`` (a snapshot) that are a connector's lead itself, not wires of their own: from a lead that
+    is not spliced (one wire on it, not spliced to it) to wherever it goes. Their indexes."""
+    from inventory.faces import face_of, leads_of
+    leads = {e['designator']: leads_of(face_of(definition_or_family(e['definition']))) or {} for e in data.get('ends', []) if e.get('definition')}
+    count = {}
+    for w in data.get('wires', []):
+        for end, pin in ((w.get('from'), w.get('from_pin')), (w.get('to'), w.get('to_pin'))):
+            count[(end, str(pin).lower())] = count.get((end, str(pin).lower()), 0) + 1
+    spliced = {(s['at'], str(s['pin']).lower()) for s in data.get('splices', []) if s.get('lead')}
+    lower = {d: {str(n).lower() for n in found} for d, found in leads.items()}
+    out = set()
+    for i, w in enumerate(data.get('wires', [])):
+        for end, pin in ((w.get('from'), w.get('from_pin')), (w.get('to'), w.get('to_pin'))):
+            key = (end, str(pin).lower())
+            if key[1] in lower.get(end, ()) and count[key] == 1 and key not in spliced:
+                out.add(i)
+    return out
 
 
 def parts_of(data):
@@ -175,7 +226,8 @@ def parts_of(data):
         face = face_of(definition_or_family(e['definition']))
         return Decimal(max(len(used.get(e['designator'], ())), 1)) if face is not None and len(face['contacts']) == 1 else Decimal(1)
     wanted = [(e['definition'], many(e), None) for e in data.get('ends', []) if e.get('definition')]
-    wanted += [(w['definition'], None, Decimal(w['length'] or 0)) for w in data.get('wires', []) if w.get('definition')]
+    leads = lead_wires(data)   # (a connector's lead going on itself: no wire of its own)
+    wanted += [(w['definition'], None, Decimal(w['length'] or 0)) for i, w in enumerate(data.get('wires', [])) if w.get('definition') and i not in leads]
     wanted += [(i['definition'], Decimal(i['quantity']), None) for i in data.get('items', [])]
     for m in (data.get('bundle') or {}).get('marks', []):   # ties one each; a sleeve or shrink its length
         if m.get('definition'):
@@ -221,7 +273,7 @@ class Wire(DefinitionOrFamily):
     wire_group = models.CharField('group', max_length=40, blank=True)   # a name tag over sets: "Channel 1"
     wire_set = models.CharField('set', max_length=20, blank=True)
     set_type = models.CharField(max_length=20, default='Straight', choices=[(t, t) for t in SET_TYPES])
-    colour = models.CharField(max_length=20, blank=True, choices=[(c, c) for c in COLOURS])
+    colour = models.CharField(max_length=40, blank=True)   # (see wire_colour: "white/red")
     gauge = models.CharField(max_length=20, blank=True)
     length = models.DecimalField('length (mm)', max_digits=9, decimal_places=1, null=True, blank=True)
     # in a shielded set: how much of it, at each end, is out of the shield (to its contact; a spliced end: to the splice)
@@ -259,6 +311,8 @@ class HarnessSplice(models.Model):
     # in a shielded set: how much of it is out of the shield at its contact, and at the splice
     bare = models.DecimalField('unshielded at its contact (mm)', max_digits=9, decimal_places=1, null=True, blank=True)
     splice_bare = models.DecimalField('unshielded at the splice (mm)', max_digits=9, decimal_places=1, null=True, blank=True)
+    lead = models.BooleanField('spliced to its lead', default=False)   # a connector's wire lead spliced to one wire (several:
+    # a splice anyway); its stretch is the lead
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['end', 'pin'], name='unique_splice_contact')]

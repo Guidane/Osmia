@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Archive · Osmia{% endblock %}
+{% block content_class %}narrow{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Archive</h1></div>
+<p class="small muted">What was archived, with all that belonged to it (its connectors, setups, files, pages, …). Restore puts it back as it
+  was.{% if request.user.is_superuser %} Delete for good is the one way anything is gone from Osmia.{% endif %}</p>
+<div class="card flush">
+  <table class="list">
+    <tr><th>Archived</th><th class="num">With</th><th>By</th><th>When</th><th></th></tr>
+    {% for e in entries %}<tr data-archived="{{ e.pk }}" id="archived-{{ e.pk }}">
+      <td><span class="muted small">{{ e.kind }}</span> {{ e.title }}{% with n=e.effects.count %}{% if n %} <span class="badge" title="Left empty meanwhile: shown on their pages">{{ n }} left without it</span>{% endif %}{% endwith %}</td>
+      <td class="num small muted">{% if e.count > 1 %}{{ e.count|add:"-1" }} more{% endif %}</td>
+      <td class="small">{{ e.archived_by|default:"" }}</td>
+      <td class="small" title="{{ e.archived_at }}">{{ e.archived_at|timesince }} ago</td>
+      <td class="num"><form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="entry" value="{{ e.pk }}">
+        <button class="btn small" name="action" value="restore">Restore</button>
+        {% if request.user.is_superuser %}<button class="btn small danger" name="action" value="delete"
+          data-confirm="Delete {{ e.kind|lower }} {{ e.title }} for good, with all that belongs to it and its files? This can't be undone.">Delete for good</button>{% endif %}</form></td></tr>
+    {% empty %}<tr><td colspan="5" class="empty small">Nothing is archived.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

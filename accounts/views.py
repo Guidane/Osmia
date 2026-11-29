@@ -134,7 +134,8 @@ def department_delete(request, pk):
     if item.children.exists():
         messages.error(request, f'{item.name} has departments under it: move or delete those first.')
         return redirect(item)
-    item.members.update(department=None)
-    item.delete()
-    messages.success(request, f'{item.name} is deleted; its people are in no department now.')
+    from web.archive import archived_or_said
+    if not archived_or_said(request, item):   # (its people in no department meanwhile; restored: in it again)
+        return redirect(item)
+    messages.success(request, f'{item.name} is archived; its people are in no department now (your name → Archive, to restore).')
     return redirect('accounts:departments')

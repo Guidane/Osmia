@@ -116,8 +116,11 @@ def cost_add(request, pk):
 
 @login_required
 @require_POST
-def cost_delete(request, pk, cost):
-    get_object_or_404(Cost, pk=cost, budget_id=pk).delete()
+def cost_delete(request, pk, cost):   # (archived: see web.archive)
+    from web.archive import archived_or_said
+    found = get_object_or_404(Cost, pk=cost, budget_id=pk)
+    if archived_or_said(request, found):
+        messages.success(request, f'{found.description} is archived (your name → Archive, to restore).')
     return redirect(f'{Budget.objects.get(pk=pk).get_absolute_url()}#costs')
 
 

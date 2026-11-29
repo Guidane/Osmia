@@ -3,6 +3,7 @@ what is wrong with it, its parts list, versions, and building one: a serial numb
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.test import TestCase
 from django.urls import reverse
 
 from devices.models import Connector, Device, Pin
@@ -95,7 +96,7 @@ class PinoutTests(HarnessBase):
         self.p2.save()
         self.assertEqual(self.client.get(reverse('harnesses:harness', args=[self.harness.pk])).context['drawing']['ends'][1]['face']['shape'], 'rect')
         self.assertIn({'id': Wire.objects.get().pk, 'from': self.p1.pk, 'from_pin': '6', 'to': self.p2.pk, 'to_pin': '2', 'signal': '', 'to_signal': '', 'group': '', 'set': 'CAN', 'type': 'Twisted', 'gauge': '', 'length': '',
-                       'colour': '', 'from_bare': '', 'to_bare': ''}, page.context['drawing']['wires'])
+                       'colour': '', 'from_bare': '', 'to_bare': '', 'what': ''}, page.context['drawing']['wires'])
 
     def test_a_shield_joined_on_one_side_or_both(self):
         url = reverse('harnesses:pinout_draw', args=[self.harness.pk])
@@ -343,7 +344,7 @@ class BundleTests(HarnessBase):
         self.connect('1', '1'); self.connect('1', '2'); self.connect('2', '3'); self.connect('2', '4')   # P1:1 and P1:2 splices
         at = {'end': self.p1.pk}
         drawn = self.draw(action='splice_set', pin='1', set='new:', **at).json()
-        self.assertEqual(drawn['splices'], [{'end': self.p1.pk, 'pin': '1', 'set': 'S1', 'type': 'Straight', 'group': '', 'bare': '', 'splice_bare': ''}])
+        self.assertEqual(drawn['splices'], [{'end': self.p1.pk, 'pin': '1', 'set': 'S1', 'type': 'Straight', 'group': '', 'bare': '', 'splice_bare': '', 'lead': False}])
         self.draw(action='splice_set', pin='2', set='S1', **at)
         self.draw(action='splice_type', pin='1', type='Shielded twisted', **at)
         self.draw(action='splice_group', pin='2', group='Channel 1', **at)
@@ -472,3 +473,118 @@ class BuildTests(HarnessBase):
         self.assertFalse(versions.changed(self.harness))
         page = self.client.get(reverse('harnesses:harness', args=[self.harness.pk]), {'export': 1})
         self.assertEqual(page['Content-Type'], 'application/zip')   # (pinout, groups, connectors, parts list: a .csv each)
+
+
+class LeadTests(HarnessBase):
+    """A connector with wire leads (a pigtail: each contact a lead of its colour): each lead spliced, or going on itself
+    to another connector; one neither is to look at; a lead going on itself is no wire of its own in the parts list."""
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from inventory.faces import start
+        from inventory.models import Family, ItemDefinition
+        cls.tail = Family.objects.create(name='Pigtail 9', face=dict(start('row', 9), leads={str(n): c for n, c in enumerate(
+            ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey'], 1)}))
+        cls.p3 = HarnessEnd(harness=cls.harness, designator='P3', position=2)
+        cls.p3.used = cls.tail
+        cls.p3.save()
+        cls.cable = ItemDefinition.objects.create(number='WIRE-22', unit='m')
+
+    def draw(self, **fields):
+        return self.client.post(reverse('harnesses:pinout_draw', args=[self.harness.pk]), fields).json()
+
+    def test_the_connector_editor_keeps_the_leads_and_their_colours(self):
+        from inventory.faces import start
+        from inventory.models import Family
+        import json
+        family = Family.objects.create(name='Leads 3', face=start('row', 3))
+        face = dict(start('row', 3), leads={'1': 'black', '2': 'green/yellow', '3': 'nonsense'})
+        self.client.post(reverse('inventory:connector', args=[family.pk]), {'action': 'save', 'face': json.dumps(face)})
+        family.refresh_from_db()
+        self.assertEqual(family.face['leads'], {'1': 'black', '2': 'green/yellow', '3': 'red'})   # (not known: the usual one)
+        self.client.post(reverse('inventory:connector', args=[family.pk]), {'action': 'start', 'kind': 'row', 'positions': 4})
+        family.refresh_from_db()
+        self.assertEqual(family.face['leads'], {'1': 'black', '2': 'brown', '3': 'red', '4': 'orange'})   # made again: leads still
+
+    def test_a_lead_going_on_itself_in_its_colour_no_wire_of_its_own(self):
+        drawn = self.draw(action='add', from_end=self.p3.pk, from_pin='3', to_end=self.p1.pk, to_pin='1')
+        wire = Wire.objects.get(from_end=self.p3)
+        self.assertEqual(wire.colour, 'red')                                            # the red lead itself
+        self.assertEqual(next(e for e in drawn['ends'] if e['id'] == self.p3.pk)['face']['leads']['3'], 'red')
+        Wire.objects.filter(pk=wire.pk).update(definition=self.cable, length=500)
+        self.assertNotIn(self.cable, dict(_parts(self.harness)))                       # the lead: no wire bought
+        self.draw(action='lead_splice', end=self.p3.pk, pin='3', on='1')               # spliced to a wire of its own
+        self.assertEqual(dict(_parts(self.harness))[self.cable], Decimal('0.5'))
+        drawn = self.draw(action='lead_splice', end=self.p3.pk, pin='3', on='0')
+        self.assertEqual([s['lead'] for s in drawn['splices']], [False])
+        self.assertEqual(self.draw(action='lead_splice', end=self.p1.pk, pin='1', on='1').get('error'), 'Only a wire lead is spliced so.')
+
+    def test_a_lead_neither_spliced_nor_wired_is_to_look_at(self):
+        self.connect('1', '1')
+        said = [text for _, text in self.harness.problems()]
+        self.assertIn('P3: leads 1 (black), 2 (brown), 3 (red), 4 (orange), 5 (yellow), 6 (green), 7 (blue), 8 (violet), 9 (grey) '
+                      'are neither spliced nor connected to another connector.', said)
+        for n in range(1, 10):
+            Wire.objects.create(harness=self.harness, from_end=self.p3, from_pin=str(n), to_end=self.p1, to_pin=str(n))
+        self.assertFalse([t for _, t in self.harness.problems() if 'lead' in t])
+
+    def test_spliced_leads_kept_in_versions_and_files(self):
+        from harnesses.models import HarnessSplice
+        Wire.objects.create(harness=self.harness, from_end=self.p3, from_pin='2', to_end=self.p1, to_pin='2')
+        HarnessSplice.objects.create(harness=self.harness, end=self.p3, pin='2', lead=True)
+        data = self.harness.snapshot()
+        self.assertEqual(data['splices'], [{'at': 'P3', 'pin': '2', 'set': '', 'set_type': 'Straight', 'group': '', 'lead': True}])
+        HarnessSplice.objects.all().delete()
+        self.harness.restore(data)
+        self.assertTrue(HarnessSplice.objects.get(end=self.p3, pin='2').lead)
+
+
+def _parts(harness):
+    from harnesses.models import parts_of
+    return parts_of(harness.snapshot())
+
+
+class DemoLeadTests(TestCase):
+    def test_the_demo_s_pigtail_adapter_every_lead_used(self):
+        from django.core.management import call_command
+
+        from harnesses.models import parts_of
+        from inventory.models import ItemDefinition
+        call_command('demo', stdout=open('nul', 'w'))
+        adapter = Harness.objects.get(name='Pigtail adapter')
+        self.assertEqual(adapter.problems(), [])
+        parts = dict(parts_of(adapter.snapshot()))
+        red, black = ItemDefinition.objects.get(number='WIRE-22-RED'), ItemDefinition.objects.get(number='WIRE-22-BLK')
+        self.assertEqual((parts[red], parts[black]), (Decimal('0.3'), Decimal('0.6')))   # spliced: wires of their own
+        self.assertEqual(parts[ItemDefinition.objects.get(number='DSUB-9-PIGTAIL')], 1)
+
+
+class StripedColourTests(TestCase):
+    """A wire's colour: a base colour, maybe with one or two stripes ("white/red", "white/blue/red")."""
+    def test_what_is_a_colour(self):
+        from harnesses.models import wire_colour
+        self.assertEqual([wire_colour(c) for c in ('red', 'White/Red', 'white/blue/red', 'green/yellow', 'gray/purple')],
+                         ['red', 'white/red', 'white/blue/red', 'green/yellow', 'grey/violet'])
+        self.assertEqual([wire_colour(c) for c in ('', 'red/red', 'a/b', 'white/blue/red/black', 'nonsense')], [''] * 5)
+
+    def test_taken_in_written_many_ways(self):
+        from harnesses.transfer import _colour
+        self.assertEqual([_colour(c) for c in ('WH/RD', 'white-red', 'wh/bu/rd', 'gn/ye', 'PK', 'white red')],
+                         ['white/red', 'white/red', 'white/blue/red', 'green/yellow', 'pink', 'white/red'])
+
+    def test_the_demo_s_sensor_breakout(self):
+        from django.core.management import call_command
+        call_command('demo', stdout=open('nul', 'w'))
+        breakout = Harness.objects.get(name='Sensor breakout')
+        self.assertEqual(breakout.problems(), [])
+        self.assertEqual(breakout.wires.get(from_pin='17').colour, 'white/blue/red')
+        self.assertEqual(breakout.wires.get(from_pin='11').colour, 'grey/pink')        # the lead itself, two colours
+        self.client.force_login(get_user_model_admin())
+        page = self.client.post(reverse('harnesses:pinout_draw', args=[breakout.pk]),
+                                {'action': 'colour', 'wire': breakout.wires.get(from_pin='17').pk, 'colour': 'blue/white'})
+        self.assertEqual(breakout.wires.get(from_pin='17').colour, 'blue/white')
+
+
+def get_user_model_admin():
+    from django.contrib.auth import get_user_model
+    return get_user_model().objects.filter(is_superuser=True).first() or get_user_model().objects.create_superuser('x', 'x@example.com', 'pw')

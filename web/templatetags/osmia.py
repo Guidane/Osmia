@@ -97,9 +97,10 @@ def thumb(context, thing):
 
 @register.inclusion_tag('web/_side.html', takes_context=True)
 def side(context, thing):
-    """The Files and Documentation cards of a thing."""
+    """The Files and Documentation cards of a thing (and what of it is left empty by something archived)."""
+    from web.archive import effects_on
     from web.things import files_of, kind_of, pages_of
-    return {'thing': thing, 'kind': kind_of(thing), 'files': files_of(thing), 'pages': pages_of(thing),
+    return {'thing': thing, 'kind': kind_of(thing), 'files': files_of(thing), 'pages': pages_of(thing), 'archived_effects': effects_on(thing),
             'request': context.get('request'), 'csrf_token': context.get('csrf_token')}
 
 

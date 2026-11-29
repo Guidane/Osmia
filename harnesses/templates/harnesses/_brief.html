@@ -1,8 +1,10 @@
 {% load osmia %}<div class="brief" data-brief="{{ harness.pk }}">
   <div class="brief-head"><h3><a href="{{ harness.get_absolute_url }}">{{ harness.number }}</a></h3>
     <span class="badge{% if harness.status == 'released' %} ok{% elif harness.status == 'obsolete' %} failed{% endif %}">{{ harness.get_status_display }}</span>
-    <span class="spacer"></span><a class="btn small" href="{{ harness.get_absolute_url }}">Open</a></div>
+    <span class="spacer"></span></div>
   <p class="brief-what">{{ harness.name }}</p>
+  <p class="brief-links"><a class="btn small" href="{{ harness.get_absolute_url }}#pinout" data-show-pinout>Show pinout</a>
+    <a class="btn small ghost" href="{{ harness.get_absolute_url }}">{{ harness.number }} →</a></p>
   <dl class="details">
     {% if harness.setup %}<dt>Setup</dt><dd>{{ harness.setup|link }}</dd>{% endif %}
     <dt>Version</dt><dd>{% if harness.version %}v{{ harness.version }}{% else %}not saved{% endif %}</dd>

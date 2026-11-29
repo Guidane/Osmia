@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Export · Osmia{% endblock %}
+{% block content_class %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Export</h1>
+  <p>Pick what to export: one Osmia data file (JSON) with it. The <a href="{% url 'web:import' %}">Import</a> page takes it in
+    again, here or in another Osmia (what is there already is matched by its name or number). Uploaded files and pictures are
+    not in it: for everything, pictures and all, use <a href="{% url 'web:transfer' %}">Export / import</a>.</p>
+  <form method="post" class="form export-form">{% csrf_token %}
+    <p class="small"><button type="button" class="btn small ghost" data-export-all>All</button>
+      <button type="button" class="btn small ghost" data-export-none>None</button></p>
+    <ul class="export-list">{% for name, label, holds in sections %}
+      <li><label><input type="checkbox" name="{{ name }}" value="1" checked> <b>{{ label }}</b>
+        <span class="small muted">{{ holds }}</span></label></li>{% endfor %}</ul>
+    <div class="actions"><button class="btn primary">⬇ Export (JSON)</button></div>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}<script>
+  document.querySelectorAll('[data-export-all], [data-export-none]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.export-list input').forEach(function (c) { c.checked = b.hasAttribute('data-export-all'); });
+    });
+  });
+</script>{% endblock %}

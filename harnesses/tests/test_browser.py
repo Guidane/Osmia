@@ -129,3 +129,74 @@ class PinoutDrawingTests(BrowserTestCase):
         if os.environ.get('PINOUT_SHOT'):
             page.locator(f'#pinout-drawing g.pd-many[data-end="{p8.pk}"]').click()
             page.screenshot(path=os.environ['PINOUT_SHOT'].replace('.png', '-many.png'), full_page=True)
+
+    def test_the_pinout_has_the_notes_beside_it_and_while_editing_the_room_for_its_boxes(self):
+        call_command('demo', stdout=open('nul', 'w'))
+        loom = Harness.objects.get(name='Rack loom')
+        Harness.objects.filter(pk=loom.pk).update(notes='P2 first: its three terminals crimped together.')
+        page = self.go(loom.get_absolute_url())
+        notes = page.locator('[data-detail] [data-notes]')
+        expect(notes).to_be_visible()
+        expect(notes).to_contain_text('P2 first')
+        expect(page.locator('[data-detail] .brief')).to_be_hidden()                # only the notes
+        drawing = page.locator('#pinout-drawing').bounding_box()
+        self.assertLess(drawing['x'] + drawing['width'], notes.bounding_box()['x'])   # the drawing to its left
+        if os.environ.get('PINOUT_SHOT'):
+            page.screenshot(path=os.environ['PINOUT_SHOT'].replace('.png', '-notes.png'))
+        page.locator('#set-chips button[data-mode="edit"]').click()
+        expect(notes).to_be_hidden()
+        page.locator('a[data-section="wires"]').click()                            # another tab: all the details again
+        expect(page.locator('[data-detail] .brief')).to_be_visible()
+
+
+class LeadDrawingTests(BrowserTestCase):
+    """A pigtail's leads in their colours: one going on itself, spliced ones, and the loose ones ringed."""
+    def test_leads_drawn_in_their_colours_the_loose_ones_ringed(self):
+        from inventory.models import Family
+        from harnesses.models import HarnessSplice
+        call_command('demo', stdout=open('nul', 'w'))
+        loom = Harness.objects.get(name='Controller to load board')
+        tail = Family.objects.get(name='Pigtail 9')   # (the demo's)
+        p9 = HarnessEnd(harness=loom, designator='P9', position=9, side='right')
+        p9.used = tail
+        p9.save()
+        other = loom.ends.exclude(pk=p9.pk).first()
+        Wire.objects.create(harness=loom, from_end=other, from_pin='4', to_end=p9, to_pin='1', colour='blue')   # goes on itself
+        Wire.objects.create(harness=loom, from_end=other, from_pin='5', to_end=p9, to_pin='3')                  # spliced to it
+        HarnessSplice.objects.create(harness=loom, end=p9, pin='3', lead=True)
+        page = self.go(loom.get_absolute_url())
+        expect(page.locator('#pinout-drawing g.pd-pin.lead.loose')).to_have_count(7)
+        self.assertEqual(page.locator('#pinout-drawing g[data-splice]').count() > 0, True)
+        if os.environ.get('LEAD_SHOT'):
+            page.screenshot(path=os.environ['LEAD_SHOT'], full_page=True)
+        page.locator('#set-chips button[data-mode="edit"]').click()
+        expect(page.locator('[data-lead-splice]')).to_have_count(1)
+        expect(page.locator('[data-lead-unsplice]')).to_have_count(1)
+        if os.environ.get('LEAD_SHOT'):
+            page.screenshot(path=os.environ['LEAD_SHOT'].replace('.png', '-edit.png'), full_page=True)
+
+
+class WireCardTests(BrowserTestCase):
+    """Beside the pinout, under Notes: the details of the wires picked (a contact clicked: the wires on it)."""
+    def test_a_contact_clicked_its_wire_s_details(self):
+        call_command('demo', stdout=open('nul', 'w'))
+        breakout = Harness.objects.get(name='Sensor breakout')
+        page = self.go(breakout.get_absolute_url())
+        expect(page.locator('[data-wire-detail]')).to_contain_text('Click a contact')
+        page.locator('#pinout-drawing g.pd-pin[data-pin="17"]').first.click()
+        card = page.locator('[data-wire-detail]')
+        expect(card.locator('[data-splice-detail]')).to_contain_text('P1:17 → Splice')   # the lead to its splice
+        expect(card.locator('[data-splice-detail]')).to_contain_text('white/grey')
+        expect(card.locator('[data-wire-detail-of]')).to_contain_text(re.compile(r'Splice \d → P2:25'))   # then the wire on
+        expect(card).to_contain_text('white/blue/red')
+        if os.environ.get('WIRE_SHOT'):
+            page.screenshot(path=os.environ['WIRE_SHOT'], full_page=True)
+        page.locator('#pinout-drawing g.pd-pin[data-pin="17"]').first.click()      # again: nothing picked
+        expect(card).to_contain_text('Click a contact')
+        page.locator('#pinout-drawing g.pd-pin[data-pin="24"]').first.click()      # one wire of a splice: all of it
+        expect(card.locator('[data-wire-detail-of]')).to_have_count(2)
+        expect(card.locator('[data-splice-detail]')).to_contain_text('P1:12 → Splice')
+        expect(card).to_contain_text('→ P2:12')
+        expect(card).to_contain_text('→ P2:24')
+        if os.environ.get('WIRE_SHOT'):
+            page.screenshot(path=os.environ['WIRE_SHOT'].replace('.png', '-splice.png'), full_page=True)

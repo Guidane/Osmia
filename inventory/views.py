@@ -413,13 +413,17 @@ def _with_branches(family):
 
 def _face_sent(text):
     """The face sent by the connector editor, checked and fitted; ValidationError when it isn't right."""
-    from .faces import SHAPES, fitted
+    from harnesses.models import wire_colour
+
+    from .faces import SHAPES, fitted, lead_colour
     try:
         data = json.loads(text or '')
         shape = data['shape'] if data['shape'] in dict(SHAPES) else 'rect'
         contacts = [[str(n).strip(), float(x), float(y)] for n, x, y in data['contacts']]
         outline = [[float(x), float(y)] for x, y in data.get('outline') or []] if shape == 'custom' else None
-    except (ValueError, TypeError, KeyError):
+        leads = data.get('leads')
+        leads = {str(k).strip(): str(v) for k, v in leads.items()} if isinstance(leads, dict) else None
+    except (ValueError, TypeError, KeyError, AttributeError):
         raise ValidationError('The connector could not be read.')
     if shape == 'custom' and len(outline) < 3:
         raise ValidationError('An outline of its own needs at least 3 corners.')
@@ -429,7 +433,10 @@ def _face_sent(text):
     twice = sorted({n for n in numbers if numbers.count(n) > 1})
     if twice:
         raise ValidationError(f'Contact {", ".join(twice)} is there twice.')
-    return fitted(shape, contacts, outline)
+    face = fitted(shape, contacts, outline)
+    if leads is not None:   # wire leads, not contacts: each one's colour (one not given or not known: the usual one)
+        face['leads'] = {n: wire_colour(leads.get(n)) or lead_colour(n) for n in numbers}
+    return face
 
 
 @login_required
@@ -453,6 +460,9 @@ def connector(request, pk):
             return redirect('inventory:connector', pk=item.pk)
         if request.POST.get('action') != 'start' and (item.face or {}).get('genders') is False:
             face['genders'] = False   # a ring terminal changed by hand: still without sides
+        if request.POST.get('action') == 'start' and 'leads' in (item.face or {}):   # made again: still wire leads
+            from .faces import lead_colour
+            face['leads'] = {c[0]: lead_colour(c[0]) for c in face['contacts']}
         with transaction.atomic():
             item.face = face
             item.save(update_fields=['face'])
@@ -524,8 +534,9 @@ def attribute_form(request, pk, attribute=None):
 def attribute_delete(request, pk, attribute):
     item = get_object_or_404(Category, pk=pk)
     found = get_object_or_404(Attribute, pk=attribute, category=item)
-    found.delete()
-    messages.success(request, f'{found.name} is taken away, with what was filled in for it.')
+    from web.archive import archived_or_said
+    if archived_or_said(request, found):
+        messages.success(request, f'{found.name} is archived, with what was filled in for it (your name → Archive, to restore).')
     return redirect(f'{item.get_absolute_url()}#attributes')
 
 

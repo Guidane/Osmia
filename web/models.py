@@ -2,6 +2,7 @@
 (categories, locations, budgets, departments) and saved versions of designs."""
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Notification(models.Model):
@@ -196,3 +197,43 @@ class DemoRecord(models.Model):
     """A row the demo data made (see ``web.demo``): taken away when the demo data is switched off."""
     model = models.CharField(max_length=100)   # "inventory.ItemDefinition"
     object_id = models.PositiveBigIntegerField()
+
+
+class Archived(models.Model):
+    """Something archived (see ``web.archive``): taken out of Osmia with all that belongs to it (its connectors, its
+    setups, its files and pages, …), kept here as it was, and put back as it was when it is restored. Nothing is ever
+    deleted for good."""
+    kind = models.CharField(max_length=60)   # "Device"
+    title = models.CharField(max_length=300)   # "DEV-0003 Controller"
+    count = models.PositiveIntegerField(default=1)   # how many rows, it among them
+    content = models.TextField()   # the rows, as Django's JSON serializer writes them: in the order they are put back
+    links = models.JSONField(default=list)   # rows elsewhere that pointed to them: [[model, field, [[pk, value]]]]
+    archived_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    archived_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-archived_at', '-pk']
+        verbose_name_plural = 'archived'
+
+    def __str__(self):
+        return f'{self.kind} {self.title}'
+
+
+class ArchivedEffect(models.Model):
+    """Something left without what it pointed to while ``entry`` is archived (a harness end's item definition), or taken
+    out of it (a device out of a setup): shown on the page of the thing it belongs to (``kind``/``object_id``, see
+    ``web.things``) until restored, filled in again or dismissed. What was taken out (``ghost``: how it was, for a setup's
+    diagram to draw faded) is kept even once ``entry`` is deleted for good (then None)."""
+    entry = models.ForeignKey(Archived, null=True, blank=True, on_delete=models.SET_NULL, related_name='effects')
+    title = models.CharField(max_length=400, blank=True)   # what was archived: "Device CAM-50 Camera"
+    at = models.DateTimeField(default=timezone.now)
+    ghost = models.JSONField(null=True, blank=True)
+    kind = models.CharField(max_length=30)   # the thing it is shown on: "harness"
+    object_id = models.PositiveBigIntegerField()
+    what = models.CharField(max_length=300)   # "Harness end P2: item definition"
+    model = models.CharField(max_length=100)   # the row left pointing to nothing, and its field: still empty?
+    field = models.CharField(max_length=100)
+    row = models.PositiveBigIntegerField()
+
+    class Meta:
+        indexes = [models.Index(fields=['kind', 'object_id'])]

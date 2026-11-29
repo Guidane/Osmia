@@ -27,7 +27,8 @@ from web.templatetags.osmia import qty
 from . import purposes
 from web.forms import initial_for
 
-from .models import COLOURS, SET_TYPES, Harness, HarnessEnd, HarnessItem, HarnessMark, HarnessSplice, HarnessVersion, Wire, parts_of
+from .models import (BASE_COLOURS, COLOURS, SET_TYPES, Harness, HarnessEnd, HarnessItem, HarnessMark, HarnessSplice, HarnessVersion, Wire,
+                     lead_colours, parts_of, wire_colour)
 
 
 class HarnessForm(forms.ModelForm):
@@ -185,15 +186,17 @@ def _bom(harness):
     return {'rows': rows, 'missing': missing}
 
 
-def _splices(wires):
-    """The contacts with several wires (splices), as "P1:1", in the order of the wires."""
+def _splices(wires, harness=None):
+    """The contacts with several wires (splices), and the wire leads spliced to their one wire, as "P1:1", in the order
+    of the wires."""
+    leads = {f'{s.end.designator}:{s.pin}'.lower() for s in harness.splices.filter(lead=True).select_related('end')} if harness else set()
     seen = {}
     for w in wires:
         for end, pin in ((w.from_end, w.from_pin), (w.to_end, w.to_pin)):
             if pin:
                 key = f'{end.designator}:{pin}'
                 seen[key] = seen.get(key, 0) + 1
-    return [k for k, n in seen.items() if n > 1]
+    return [k for k, n in seen.items() if n > 1 or k.lower() in leads]
 
 
 def _path(a, b):
@@ -257,7 +260,7 @@ def _marks_on_line(item, a, b, post):
         on, place = at(start)
         pieces = [(on, place, None)]
     text = ' '.join(post.get('text', '').split())[:100]
-    if kind == 'splice' and text.lower() not in {x.lower() for x in _splices(item.ordered_wires())}:
+    if kind == 'splice' and text.lower() not in {x.lower() for x in _splices(item.ordered_wires(), item)}:
         raise ValidationError('Which splice?')
     if kind == 'strip' and pieces[0][0] is None:
         raise ValidationError('A shield is stripped back on a connector\'s branch, from the connector.')
@@ -371,15 +374,15 @@ def _drawing(harness, wires):
         out.append({'id': end.pk, 'designator': end.designator, 'what': end.used_name, 'along': qty(end.along), 'reach': qty(end.reach),
                     'side': end.side, 'used': _picked_as(end.used), 'face': face, 'pins': [[n, pins[n]] for n in numbers]})
     lengths = {g.name: {'length': qty(g.length), 'bundled': qty(g.bundled), 'breakout': g.breakout} for g in harness.groups.all()}
-    bundle = {'trunk': qty(harness.trunk), 'kinds': HarnessMark.Kind.choices, 'splices': _splices(wires),   # the Bundle tab: what is along it
+    bundle = {'trunk': qty(harness.trunk), 'kinds': HarnessMark.Kind.choices, 'splices': _splices(wires, harness),   # the Bundle tab: what is along it
               'marks': [{'id': m.pk, 'kind': m.kind, 'label': m.get_kind_display(), 'on': m.on_id, 'start': qty(m.start), 'end': qty(m.end),
                          'text': m.text, 'set': m.wire_set, 'what': m.used_name} for m in harness.marks.select_related('definition', 'family', 'branch')]}
     splices = [{'end': s.end_id, 'pin': s.pin, 'set': s.wire_set, 'type': s.set_type, 'group': s.wire_group,
-                'bare': qty(s.bare), 'splice_bare': qty(s.splice_bare)} for s in harness.splices.all()]
-    return {'colours': COLOURS, 'set_types': PIN_SET_TYPES, 'purposes': purposes.tree(), 'ends': out, 'groups': lengths, 'bundle': bundle,
+                'bare': qty(s.bare), 'splice_bare': qty(s.splice_bare), 'lead': s.lead} for s in harness.splices.all()]
+    return {'colours': COLOURS, 'base_colours': BASE_COLOURS, 'set_types': PIN_SET_TYPES, 'purposes': purposes.tree(), 'ends': out, 'groups': lengths, 'bundle': bundle,
             'splices': splices, 'wires': [{'id': w.pk, 'from': w.from_end_id, 'from_pin': w.from_pin, 'to': w.to_end_id, 'to_pin': w.to_pin, 'signal': w.signal,
                                     'to_signal': w.to_signal, 'group': w.wire_group, 'set': w.wire_set, 'type': w.set_type, 'colour': w.colour, 'gauge': w.gauge, 'length': qty(w.length),
-                                    'from_bare': qty(w.from_bare), 'to_bare': qty(w.to_bare)} for w in wires]}
+                                    'from_bare': qty(w.from_bare), 'to_bare': qty(w.to_bare), 'what': w.used_name} for w in wires]}
 
 
 @login_required
@@ -429,6 +432,20 @@ def pinout_draw(request, pk):
             shield = shield or Wire(harness=item, wire_set=name, set_type='Shield', signal='Shield', colour='grey', wire_group=group)
             shield.from_end, shield.from_pin, shield.to_end, shield.to_pin = a, a_pin, b, b_pin
             shield.save()
+        return JsonResponse(_drawing(item, item.ordered_wires()))
+    if action == 'lead_splice':   # a connector's wire lead spliced to its one wire, or not (then the lead goes on itself)
+        end = get_object_or_404(HarnessEnd, pk=post.get('end') or 0, harness=item)
+        pin = post.get('pin', '').strip()[:20]
+        if pin.lower() not in {n.lower() for n in (lead_colours(end) or {})}:
+            return JsonResponse({'error': 'Only a wire lead is spliced so.'}, status=400)
+        sp = item.splices.filter(end=end, pin__iexact=pin).first()
+        if post.get('on') == '1':
+            sp = sp or HarnessSplice(harness=item, end=end, pin=pin)
+            sp.lead = True
+            sp.save()
+        elif sp:
+            sp.lead = False
+            sp.save(update_fields=['lead'])
         return JsonResponse(_drawing(item, item.ordered_wires()))
     if action in ('splice_set', 'splice_group', 'splice_type'):   # a splice's own stretch: its set (its own sets), group, twist
         end = get_object_or_404(HarnessEnd, pk=post.get('end') or 0, harness=item)
@@ -536,7 +553,8 @@ def pinout_draw(request, pk):
             return JsonResponse({'error': "A wire goes from a connector's pin to a connector's pin."}, status=400)
         if a == b and from_pin.lower() == to_pin.lower():
             return JsonResponse({'error': 'A loopback goes to another pin.'}, status=400)
-        Wire.objects.create(harness=item, from_end=a, from_pin=from_pin, to_end=b, to_pin=to_pin)
+        lead = (lead_colours(a) or {}).get(from_pin) or (lead_colours(b) or {}).get(to_pin) or ''   # from a wire lead: its colour
+        Wire.objects.create(harness=item, from_end=a, from_pin=from_pin, to_end=b, to_pin=to_pin, colour=wire_colour(lead))
     else:   # one wire; or (its gauge, colour, purpose, taken away) all a splice's wires, from its own row
         ids = [n for n in str(post.get('wire') or '').split(',') if n.strip().isdigit()]
         wires = list(item.wires.filter(pk__in=ids))
@@ -550,7 +568,7 @@ def pinout_draw(request, pk):
             if action == 'delete':
                 wire.delete()
             elif action == 'colour':
-                wire.colour = post.get('colour') if post.get('colour') in COLOURS else ''
+                wire.colour = wire_colour(post.get('colour'))
                 wire.save()
             elif action == 'signal':   # what it is for: PWR, GND, TX+, …; a loopback's other end its own (TX: RX)
                 value = ' '.join(post.get('signal', '').split())[:100]
@@ -650,7 +668,8 @@ def _edit(request, harness, title, columns, records, values, apply):
         return redirect(harness)
     return render(request, 'harnesses/edit.html', {
         'harness': harness, 'title': title, 'columns': columns, 'rows': rows.rows(records, values, blank=5),
-        'definition_numbers': choices_of_definitions()})
+        'definition_numbers': choices_of_definitions(),
+        'wire_colours': COLOURS + sorted({c for c in harness.wires.values_list('colour', flat=True) if c and c not in COLOURS})})
 
 
 @login_required
@@ -685,7 +704,7 @@ def pinout(request, pk):
                rows.Column('signal', 'Signal', width='120px'), rows.Column('wire_group', 'Group', width='100px'),
                rows.Column('wire_set', 'Set', width='60px'),
                rows.Column('set_type', 'Set type', 'select', [(t, t) for t in SET_TYPES]),
-               rows.Column('colour', 'Colour', 'select', [(c, c) for c in COLOURS]), rows.Column('gauge', 'Gauge', width='80px'),
+               rows.Column('colour', 'Colour', datalist='wire-colours', width='110px'), rows.Column('gauge', 'Gauge', width='80px'),
                rows.Column('length', 'Length (mm)', 'number', width='80px'), rows.Column('definition', 'Wire item definition or family', datalist='definitions', width='160px')]
     ends_by_id = {e.pk: e for e in end_list}
     records = item.ordered_wires()
@@ -700,7 +719,10 @@ def pinout(request, pk):
         wire.from_end, wire.from_pin, wire.to_end, wire.to_pin = a, cells['from_pin'][:20], b, cells['to_pin'][:20]
         wire.signal, wire.wire_set, wire.gauge, wire.set_type = signal[:100], wire_set[:20], cells['gauge'][:20], set_type
         wire.wire_group = ' '.join(cells['wire_group'].split())[:40]
-        wire.colour = cells['colour'] if cells['colour'] in COLOURS else ''
+        wire.colour = wire_colour(cells['colour'])
+        if cells['colour'] and not wire.colour:
+            raise ValidationError(f'Row {row}: "{cells["colour"]}" is not a colour: a base colour ({", ".join(BASE_COLOURS)}), '
+                                  'maybe with one or two stripes: white/red, white/blue/red.')
         wire.length, wire.used = _number(cells['length'], row, 'length'), _definition(cells['definition'], row)
         wire.save()
     return _edit(request, item, 'The pinout', columns, records, lambda w: {

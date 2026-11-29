@@ -2,7 +2,9 @@
 ``custom``: its corners in ``outline``, [[x, y], ...]) and where each contact sits,
 ``{'shape', 'w', 'h', 'contacts': [[number, x, y], ...], 'outline': [...]}`` (in the drawing's units: contacts are
 ``PITCH`` apart, ``R`` their radius). Ready-made ones to start from (a row, two rows, a D-sub, a circle, a grid); the
-socket side's face is the pin side's mirrored; what a drawing needs when a connector's pins aren't all on its face."""
+socket side's face is the pin side's mirrored; what a drawing needs when a connector's pins aren't all on its face. A
+connector with wire leads in place of contacts (a pigtail) says each one's colour: ``'leads': {number: colour}``; each
+lead is spliced in a harness, or goes on to another connector itself."""
 import math
 
 PITCH, R, MARGIN = 26, 10, 16   # contacts sit on a grid of half the pitch, from the outline
@@ -10,6 +12,20 @@ SHAPES = [('rect', 'Rectangle'), ('dsub', 'D-sub'), ('circle', 'Round'), ('custo
 STARTS = [('row', 'Single row'), ('rows', 'Two rows'), ('staggered', 'D-sub (two rows, staggered)'), ('circle', 'Round'),
           ('grid', 'Grid')]
 CONTACTS = [('pin', 'Pins'), ('socket', 'Sockets')]
+LEAD_COLOURS = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey', 'white']   # 1, 2, … 10
+
+
+def lead_colour(number):
+    """The usual colour of the lead of contact ``number``: the colour code (1 black, 2 brown, 3 red, … 10 white, then
+    again); '' for one that isn't a number."""
+    n = str(number).strip()
+    return LEAD_COLOURS[(int(n) - 1) % len(LEAD_COLOURS)] if n.isdigit() and int(n) > 0 else ''
+
+
+def leads_of(face):
+    """A face's leads: {contact number: colour}; None when its contacts are contacts (not wire leads)."""
+    leads = (face or {}).get('leads')
+    return {str(k): v for k, v in leads.items()} if isinstance(leads, dict) else None
 
 
 def _numbers(n):

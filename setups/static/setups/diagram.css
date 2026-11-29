@@ -43,3 +43,28 @@ tr.placed.picked td { background: var(--select); }
 .menu-inline .pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--panel); border: 1px solid var(--border);
   border-radius: 8px; padding: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .12); white-space: nowrap; }
 .setup-main > * + * { margin-top: 10px; }
+
+/* What was archived out of the setup: faded, dashed, where it was */
+.diagram .device.ghost, .diagram .sq.ghost, .diagram .pill.ghost, .diagram .wire.ghost, .diagram .port.ghost { opacity: .35; }
+.diagram .device.ghost .box, .diagram .sq.ghost rect { stroke-dasharray: 5 4; }
+.diagram .wire.ghost { stroke-dasharray: 6 5; }
+.diagram .pill.ghost rect { fill: var(--muted, #6b7280); }
+.diagram .device.ghost, .diagram .sq.ghost, .diagram .pill.ghost { cursor: grab; }
+.diagram .sq.ghost:hover rect { stroke: var(--border-strong); stroke-width: 1.5; }
+
+/* a harness or device clicked in the diagram: its details in a card on the drawing's left */
+/* (in the right pane, above the setup's Notes, while the Diagram tab shows; elsewhere the pane is the setup's) */
+.browser:not(.notes-side) [data-diagram-pick] { display: none; }
+.diagram-pick { position: relative; margin: 0 0 12px; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none; }
+.browser.notes-side > [data-detail] [data-home] > .diagram-pick:not([hidden]) { display: block; }
+.browser.top-tabs.wide.notes-side:has(.diagram-pick:not([hidden])) { grid-template-columns: minmax(0, 1fr) 340px; }
+.diagram-pick-head { position: absolute; top: 8px; right: 8px; z-index: 1; }
+.diagram-pick .brief-head { padding-right: 32px; }
+.diagram .pill.lit rect, .diagram .pill.lit path { stroke: #b45309; stroke-width: 2.5; }
+.diagram .wire.lit { stroke-width: 4.5; }
+.diagram .device.lit .box { stroke: #b45309; stroke-width: 2.5; }
+.diagram .requested-pill.lit rect { stroke: #b45309; stroke-width: 2.5; }
+.request-brief > div + div { margin-top: 8px; }
+.request-brief .inline-form { flex-wrap: wrap; }
+/* View: clicked for details, not moved (the boxes, squares and handles keep the pointer, not the grab hand) */
+.diagram:not(.editing) .device, .diagram:not(.editing) .sq, .diagram:not(.editing) .handle { cursor: pointer; }

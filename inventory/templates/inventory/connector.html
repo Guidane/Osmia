@@ -21,9 +21,11 @@
     <h3>Pin side</h3>
     <label>Shape <select data-shape>{% for value, label in shapes %}<option value="{{ value }}"{% if face.shape == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <label class="inline"><input type="checkbox" data-snap checked> Snap to grid</label>
+    <label class="inline" title="Each contact a wire lead of its own colour (a pigtail): in a harness each lead is spliced, or goes on to another connector itself"><input type="checkbox" data-leads{% if face.leads %} checked{% endif %}> Wire leads</label>
     <button type="button" class="btn small" data-add>＋ Contact</button>
     <span class="conn-picked" data-picked hidden>
       <label>Contact <input type="text" data-number maxlength="10" size="5"></label>
+      <span data-lead-colour hidden>Lead <span data-colour></span></span>
       <button type="button" class="btn small ghost" data-remove title="Take it away">✕</button>
     </span>
     <span class="segmented conn-zoom"><button type="button" class="btn small" data-zoom-out title="Zoom out">−</button><button type="button" class="btn small" data-zoom-fit title="Fit" data-zoom-level>100%</button><button type="button" class="btn small" data-zoom-in title="Zoom in">＋</button></span>

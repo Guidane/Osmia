@@ -119,7 +119,7 @@ class RecordCheck(models.Model):
     wire = models.CharField(max_length=100)          # "P1:3 → P2:5"
     between = models.CharField(max_length=70)        # "P1 → P2": its heading
     signal = models.CharField(max_length=100, blank=True)
-    colour = models.CharField(max_length=20, blank=True)
+    colour = models.CharField(max_length=40, blank=True)   # (a wire's: "white/blue/red")
     wire_set = models.CharField(max_length=20, blank=True)
     placed = models.BooleanField(default=False)
     verified = models.BooleanField(default=False)

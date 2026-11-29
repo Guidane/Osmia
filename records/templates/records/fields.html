@@ -16,7 +16,7 @@
         <form method="post" action="{% url 'records:field_move' a.pk %}" class="inline">{% csrf_token %}
           <button class="btn small ghost" name="to" value="up" title="Up"{% if forloop.first %} disabled{% endif %}>↑</button><button class="btn small ghost" name="to" value="down" title="Down"{% if forloop.last %} disabled{% endif %}>↓</button></form>
         <a class="btn small ghost" href="{% url 'records:field_edit' a.pk %}">Change</a>
-        <form method="post" action="{% url 'records:field_delete' a.pk %}" class="inline" data-confirm="Take {{ a.name }} away? What was filled in for it goes too.">{% csrf_token %}<button class="btn small ghost" title="Take it away">✕</button></form></td></tr>
+        <form method="post" action="{% url 'records:field_delete' a.pk %}" class="inline" data-confirm="Archive {{ a.name }}, with what was filled in for it? (It is kept in the Archive, to restore.)">{% csrf_token %}<button class="btn small ghost" title="Archive">🗄</button></form></td></tr>
     {% empty %}<tr><td colspan="5" class="empty small">No asset fields yet.</td></tr>{% endfor %}
   </table>
 </section>

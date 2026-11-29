@@ -6,7 +6,7 @@
 <div class="page-head"><h1>{{ department.path }}</h1>{% if department.manager %}<span class="muted">managed by {{ department.manager }}</span>{% endif %}<span class="spacer"></span>
   {% if user.is_superuser %}<a class="btn" href="{% url 'accounts:department_new' %}?parent={{ department.pk }}">＋ Under it</a>
   <a class="btn" href="{% url 'accounts:department_edit' department.pk %}">Change</a>
-  <form method="post" action="{% url 'accounts:department_delete' department.pk %}" class="inline" data-confirm="Delete {{ department.name }}? Its people will be in no department.">{% csrf_token %}<button class="btn ghost">Delete</button></form>{% endif %}</div>
+  <form method="post" action="{% url 'accounts:department_delete' department.pk %}" class="inline" data-confirm="Archive {{ department.name }}? Its people will be in no department meanwhile. (It is kept in the Archive, to restore.)">{% csrf_token %}<button class="btn ghost">🗄 Archive</button></form>{% endif %}</div>
 <div class="browser" data-sections>
   <nav class="card browser-tree" aria-label="{{ department.name }}">
     {% for d in department.chain %}{% if d != department %}<a href="{{ d.get_absolute_url }}" style="--depth: {{ forloop.counter0 }}"><span>{{ d.name }}</span><span class="muted small"></span></a>{% endif %}{% endfor %}

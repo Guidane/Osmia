@@ -2,7 +2,8 @@
    show the middle panel of that name ([data-panel]), kept in the address (#name), else the first. The right pane
    ([data-detail]) shows the thing itself; a row of a panel with its details (tr[data-brief-url]) picked by a click,
    Enter or the arrow keys shows those instead, until another section (or the thing, at the top of the tree) is
-   picked. A panel marked data-wide takes the right pane's room too (a drawing). A "brief" event on the document tells
+   picked. A panel marked data-wide takes the right pane's room too (a drawing); data-wide="notes": all of it but the
+   thing's Notes card, kept beside it (a long drawing read with its notes at hand). A "brief" event on the document tells
    when details were put there; a resize when a panel shows (a drawing in it fits itself). */
 (function () {
   'use strict';
@@ -36,6 +37,7 @@
     links.forEach(function (a) { a.classList.toggle('on', a.dataset.section === panel.dataset.panel); });
     panels.forEach(function (p) { p.hidden = p !== panel; });
     root.classList.toggle('wide', panel.hasAttribute('data-wide'));
+    root.classList.toggle('notes-side', panel.dataset.wide === 'notes');
     back();
     window.dispatchEvent(new Event('resize'));
   }

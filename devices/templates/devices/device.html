@@ -23,7 +23,7 @@
         <span class="spacer"></span>
         <a class="btn small" href="{% url 'devices:pins' device.pk picked.pk %}">Pins</a>
         <a class="btn small ghost" href="{% url 'devices:connector_edit' device.pk picked.pk %}">Change</a>
-        <form method="post" action="{% url 'devices:connector_delete' device.pk picked.pk %}" data-confirm="Take {{ picked.designator }} away, with its pins?">{% csrf_token %}<button class="btn small ghost" title="Take it away">✕</button></form></div>
+        <form method="post" action="{% url 'devices:connector_delete' device.pk picked.pk %}" data-confirm="Archive {{ picked.designator }}, with its pins? (It is kept in the Archive, to restore.)">{% csrf_token %}<button class="btn small ghost" title="Archive">🗄</button></form></div>
       <table class="list compact" data-pins>
         <tr><th>Pin</th><th>Signal</th><th>Group</th><th>Set</th><th>Description</th></tr>
         {% for p in pins %}<tr data-pin="{{ p.number }}" tabindex="0"><td>{{ p.number }}</td><td>{{ p.signal }}</td><td class="small">{{ p.wire_group }}</td><td class="small">{% if p.wire_set %}{{ p.wire_set }} · {{ p.set_type|lower }}{% endif %}</td><td class="small muted">{{ p.description }}</td></tr>

@@ -14,6 +14,8 @@ class WebConfig(AppConfig):
         from .things import KINDS
 
         def gone(sender, instance, **kwargs):
+            if getattr(instance, '_archived', False):   # archived: its files and pages are archived with it
+                return
             from .models import Attachment, Page
             ct = ContentType.objects.get_for_model(sender)
             for item in Attachment.objects.filter(content_type=ct, object_id=instance.pk):

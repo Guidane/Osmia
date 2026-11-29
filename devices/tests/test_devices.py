@@ -151,11 +151,12 @@ class DeviceTests(DeviceBase):
         self.client.post(reverse('devices:new'), {'number': 'NEW-1', 'name': 'New one', 'origin': 'external', 'colour': '#000000',
                                                   'make_asset': 'on'})
         self.assertEqual(Record.objects.get(tag='NEW-1-001').device.number, 'NEW-1')
-        self.assertContains(self.client.get(reverse('devices:list')), reverse('devices:delete', args=[self.controller.pk]))
-        self.client.post(reverse('devices:delete', args=[self.controller.pk]))
+        archive = reverse('web:archive_thing', args=['device', self.controller.pk])
+        self.assertContains(self.client.get(reverse('devices:list')), archive)       # archived from the list
+        self.client.post(archive)
         self.assertTrue(Device.objects.filter(pk=self.controller.pk).exists())      # not while there are records of it
         Record.objects.filter(device=self.controller).delete()
-        self.client.post(reverse('devices:delete', args=[self.controller.pk]))
+        self.client.post(archive)
         self.assertFalse(Device.objects.filter(pk=self.controller.pk).exists())
         self.assertFalse(Connector.objects.filter(pk=self.j1.pk).exists())
 

@@ -5,6 +5,6 @@
     <div class="file-tile{% if f.preview %} is-preview{% endif %}">
       <a class="tile" href="{% url 'web:file' f.pk %}" target="_blank" title="{{ f.name }} · {{ f.size|filesizeformat }}">{% if f.is_image %}<img src="{% url 'web:file' f.pk %}" alt="{{ f.name }}" loading="lazy">{% else %}<span class="ext">{{ f.name|ext }}</span>{% endif %}</a>
       <div class="file-name" title="{{ f.name }}">{{ f.name }}</div>
-      <div class="file-actions">{% if f.is_image and kind != 'page' %}<button type="button" class="star{% if f.preview %} on{% endif %}" data-post="{% url 'web:file_preview' f.pk %}" data-reload title="Preview" aria-label="Preview {{ f.name }}">{% if f.preview %}★{% else %}☆{% endif %}</button>{% endif %}<button type="button" data-post="{% url 'web:file_remove' f.pk %}" data-ask="Delete {{ f.name }}?" title="Delete" aria-label="Delete {{ f.name }}">✕</button></div>
+      <div class="file-actions">{% if f.is_image and kind != 'page' %}<button type="button" class="star{% if f.preview %} on{% endif %}" data-post="{% url 'web:file_preview' f.pk %}" data-reload title="Preview" aria-label="Preview {{ f.name }}">{% if f.preview %}★{% else %}☆{% endif %}</button>{% endif %}<button type="button" data-post="{% url 'web:file_remove' f.pk %}" data-ask="Archive {{ f.name }}? (It is kept in the Archive, to restore.)" title="Archive" aria-label="Archive {{ f.name }}">🗄</button></div>
     </div>{% endfor %}</div>{% endif %}
 </section>

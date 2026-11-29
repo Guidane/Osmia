@@ -15,6 +15,7 @@ class DiagramTests(BrowserTestCase):
         call_command('demo', stdout=open('nul', 'w'))
         base, two = Setup.objects.get(name='Base'), Setup.objects.get(name='Two load boards')
         page = self.go(two.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')   # (moved only in Edit)
         expect(page.locator('#diagram .device')).to_have_count(3)
         controller = next(k for k, r in contents.rows(two).items() if r['label'] == 'Controller')
         before = contents.rows(two)[controller]['x']
@@ -22,12 +23,60 @@ class DiagramTests(BrowserTestCase):
             self.drag(page.locator(f'#diagram .device[data-key="{controller}"]'), (120, 0))
         self.assertGreater(contents.rows(two)[controller]['x'], before + 50)
         self.assertEqual(contents.rows(base)[controller]['x'], before)       # the setup it was copied from stays as it was
+        expect(page.locator('.browser-tree a.on')).to_have_text('Diagram')   # the sections as tabs
         page.locator('#diagram .pill', has_text='Load board link').click()   # (its number depends on the tests before)
-        expect(page.locator('tr.placed.picked')).to_contain_text('Load board link')
+        card = page.locator('[data-diagram-pick]')   # its details in a card right of the drawing, the drawing still shown
+        expect(card).to_be_visible()
+        expect(card).to_contain_text('Load board link')
+        expect(page.locator('#diagram .pill.lit')).to_contain_text('Load board link')
+        expect(card.locator('[data-show-pinout]')).to_have_attribute('href', re.compile(r'/harnesses/\d+/#pinout$'))
+        drawing = page.locator('#diagram').bounding_box()
+        self.assertGreater(card.bounding_box()['x'], drawing['x'] + drawing['width'] - 5)
+        expect(page.locator('[data-detail] [data-notes]')).to_be_visible()   # the setup's Notes beside it, under the card
+        card.locator('[data-close]').click()
+        expect(card).to_be_hidden()
+        page.locator(f'#diagram .device[data-key="{controller}"] .box').click()   # a device too
+        expect(card).to_contain_text('CTRL-100')
+
+    def test_a_harness_request_shown_in_the_card_staying_on_the_diagram(self):
+        from setups.models import HarnessRequest
+        call_command('demo', stdout=open('nul', 'w'))
+        two = Setup.objects.get(name='Two load boards')
+        keys = list(contents.rows(two))
+        wanted = HarnessRequest.objects.create(setup=two, a=keys[0], b=keys[1], request='Sensor cable, 2 m')
+        page = self.go(two.get_absolute_url())
+        page.locator(f'#diagram .requested-pill[data-request="{wanted.pk}"]').click()
+        card = page.locator('[data-diagram-pick]')
+        expect(card).to_contain_text('Sensor cable, 2 m')
+        expect(card.get_by_role('button', name='✓ Done')).to_be_visible()
+        expect(page.locator('.browser-tree a.on')).to_have_text('Diagram')   # the tabs left as they were
+        expect(page.locator('#diagram .requested-pill.lit')).to_have_count(1)
+        self.assertFalse(page.url.endswith('#requests'))
+
+    def test_in_view_nothing_moves(self):
+        call_command('demo', stdout=open('nul', 'w'))
+        two = Setup.objects.get(name='Two load boards')
+        page = self.go(two.get_absolute_url())
+        expect(page.locator('[data-diagram-modes] .on')).to_have_text('View')   # as on a harness's pinout
+        controller = next(k for k, r in contents.rows(two).items() if r['label'] == 'Controller')
+        before = contents.rows(two)[controller]['x']
+        posts = []
+        page.on('request', lambda r: posts.append(r) if r.method == 'POST' else None)
+        self.drag(page.locator(f'#diagram .device[data-key="{controller}"]'), (120, 0))
+        handle = page.locator('#diagram .handle').first.bounding_box()
+        page.mouse.move(handle['x'] + 5, handle['y'] + 5)
+        page.mouse.down()
+        page.mouse.move(handle['x'] + 5, handle['y'] + 120, steps=6)
+        page.mouse.up()
+        page.wait_for_timeout(300)
+        self.assertEqual(posts, [])
+        self.assertEqual(contents.rows(two)[controller]['x'], before)
+        expect(page.locator('#diagram .handle.pinned')).to_have_count(0)
 
     def test_lines_follow_a_device_while_it_moves_and_the_zoom(self):
         call_command('demo', stdout=open('nul', 'w'))
         page = self.go(Setup.objects.get(name='Base').get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')   # (moved only in Edit)
         wires = lambda: page.eval_on_selector_all('#diagram .wire', 'ws => ws.map(w => w.getAttribute("d")).join("|")')
         before = wires()
         box = page.locator('#diagram .device').first.bounding_box()
@@ -58,6 +107,7 @@ class DiagramTests(BrowserTestCase):
         call_command('demo', stdout=open('nul', 'w'))
         base = Setup.objects.get(name='Base')
         page = self.go(base.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')   # (moved only in Edit)
         before = page.locator('#diagram .pill').count()
         free = page.locator('#diagram .sq:not(.on)')
         start = free.nth(0)
@@ -74,6 +124,7 @@ class DiagramTests(BrowserTestCase):
         call_command('demo', stdout=open('nul', 'w'))
         base = Setup.objects.get(name='Base')
         page = self.go(base.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')   # (moved only in Edit)
         free = page.locator('#diagram .sq:not(.on)').first
         connector = Connector.objects.get(pk=free.get_attribute('data-connector'))
         box = page.locator(f'#diagram .device[data-key="{free.get_attribute("data-device")}"] .box').bounding_box()
@@ -166,3 +217,28 @@ class DiagramTests(BrowserTestCase):
         self.assertEqual(harness.wires.filter(from_pin='4').count(), 2)
         page.click('#set-chips [data-mode=view]')                                         # back: the page again, its table too
         expect(page.locator('table.wire-list')).to_contain_text(made.wire_set)
+
+
+class GhostTests(BrowserTestCase):
+    """What was archived out of a setup drawn faded where it was: there, but not moved by a drag."""
+    def test_an_archived_device_and_harness_drawn_faded_and_not_moved(self):
+        import os
+
+        from harnesses.models import Harness
+        from setups.models import Placement
+        from web.archive import archive
+        call_command('demo', stdout=open('nul', 'w'))
+        loom = Harness.objects.get(name='Rack loom')
+        setup = loom.setup
+        device = Placement.objects.filter(setup=setup, kind='device').exclude(label__icontains='hub').first()
+        archive(loom)
+        archive(device.device)
+        page = self.go(setup.get_absolute_url())
+        expect(page.locator(f'#diagram .device.ghost[data-key="{device.key}"]')).to_have_count(1)
+        expect(page.locator('#diagram .pill.ghost')).to_have_count(1)
+        self.assertGreater(page.locator('#diagram .wire.ghost').count(), 1)
+        expect(page.locator('[data-archived-effects]')).to_contain_text('taken out of it')
+        if os.environ.get('GHOST_SHOT'):
+            page.screenshot(path=os.environ['GHOST_SHOT'], full_page=True)
+        self.drag(page.locator(f'#diagram .device.ghost[data-key="{device.key}"]'), (120, 0))
+        self.assertFalse(Placement.objects.filter(setup=setup, key=device.key).exists())   # (nothing to move)

@@ -1,0 +1,4 @@
+{# A list row's 🗄 Archive (``thing`` of ``kind``; ``title``: what to call it): archived with all that belongs to it, then this list again. #}
+<td class="num archive-cell"><form method="post" action="{% url 'web:archive_thing' kind thing.pk %}"
+  data-confirm="Archive {{ title|default:thing }}, with all that belongs to it? (It is kept in the Archive, to restore.)">{% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn ghost archive-row" title="Archive {{ title|default:thing }}" aria-label="Archive {{ title|default:thing }}">🗄</button></form></td>

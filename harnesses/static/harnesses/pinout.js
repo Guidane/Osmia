@@ -9,7 +9,11 @@
 
    Edit: pick a pin on a face on the left, then one on the right (or the other way): a new row joins them. Each row
    shows in the middle the set to put it in (or a new one), its colour, and ✕; its set is drawn as in the view (twisted,
-   shielded) as soon as it is picked. Connectors are added on either side, their family changed or taken away. */
+   shielded) as soon as it is picked. Connectors are added on either side, their family changed or taken away.
+
+   A connector with wire leads (a pigtail) has each contact in its lead's colour; a lead neither spliced nor wired is
+   ringed. A lead with one wire goes on itself to where that goes (in its colour), unless it is spliced to it (⑂): then,
+   as with several wires, a splice, its stretch the lead. */
 (function () {
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
@@ -212,6 +216,12 @@
       });
       var signal = {};
       data.ends.forEach(function (e) { e.pins.forEach(function (p) { signal[e.id + ':' + p[0]] = p[1]; }); });
+      function leadAt(end, pin) {   // a wire lead's colour (a pigtail's contact), else null
+        var e = byId[end], leads = e && e.face.leads;
+        return leads && pin && leads[pin] ? leads[pin] : null;
+      }
+      var leadSpliced = {};   // the leads spliced to their one wire: "end:pin"
+      (data.splices || []).forEach(function (sx) { if (sx.lead) leadSpliced[sx.end + ':' + String(sx.pin).toLowerCase()] = true; });
 
       // the rows: each wire with its left end first
       var rows = data.wires.map(function (w) {
@@ -298,9 +308,16 @@
       });
       Object.keys(spliceAt).forEach(function (key) {
         var sp = spliceAt[key];
-        if (sp.rows.length < 2) { delete spliceAt[key]; return; }
+        if (sp.rows.length < 2 && !leadSpliced[sp.at.end + ':' + String(sp.at.pin).toLowerCase()]) { delete spliceAt[key]; return; }
         sp.name = 'S' + (++spliceNames);
-        sp.label = sp.rows.length + ' wires · ' + sp.to.map(function (id) { return byId[id] ? byId[id].designator : '?'; }).join(', ');
+        sp.label = sp.rows.length + (sp.rows.length === 1 ? ' wire · ' : ' wires · ') + sp.to.map(function (id) { return byId[id] ? byId[id].designator : '?'; }).join(', ');
+      });
+      var splicedAt = {};   // the contacts that are splices: "end:pin"
+      Object.keys(spliceAt).forEach(function (k) { splicedAt[spliceAt[k].at.end + ':' + spliceAt[k].at.pin] = true; });
+      function goesOn(q) { return !!(leadAt(q.end, q.pin) && !splicedAt[q.end + ':' + q.pin]); }   // a lead going on itself
+      rows.forEach(function (r) {   // (its wire is the lead: in its colour)
+        var q = [r.a, r.b].filter(goesOn)[0];
+        if (q) r.w = Object.assign({}, r.w, { colour: leadAt(q.end, q.pin) });
       });
       function spliceOf(r, left) {   // the splice a row's end is in on that side: {s} (else null)
         var at = left ? r.a : r.b, sp = at.pin && spliceAt[(left ? 'L' : 'R') + at.end + ':' + at.pin];
@@ -319,7 +336,7 @@
         var r = sp.row = { stub: sp, a: sp.left ? sp.at : none, b: sp.left ? none : sp.at, same: false, loopback: false,
                            bare: sp.left ? [rec.bare, rec.splice_bare] : [rec.splice_bare, rec.bare],
                            bareAt: sp.left ? [atContact, atSplice] : [atSplice, atContact],
-                           w: { id: 'splice-' + sp.name, set: key, type: rec.type || 'Straight', group: rec.group || '', colour: w0.colour,
+                           w: { id: 'splice-' + sp.name, set: key, type: rec.type || 'Straight', group: rec.group || '', colour: leadAt(sp.at.end, sp.at.pin) || w0.colour,
                                 gauge: w0.gauge, signal: sp.left ? purpose : '', to_signal: '', from: sp.at.end, from_pin: sp.at.pin, to: null, to_pin: '' } };
         if (key) {
           if (!sets[key]) setOrder.push(sets[key] = { name: key, label: rec.set, type: rec.type || 'Straight', rows: [], first: null, group: '' });
@@ -865,7 +882,9 @@
         }
         return pts;
       }
-      function colourOf(w) { var c = colours[w.colour] || ''; return c && c.indexOf('gradient') === -1 ? c : (c ? '#22c55e' : '#64748b'); }
+      function colourOf(w) {   // a wire's stroke: its colour, or its base colour with its stripes winding round it
+        return (window.WireColours ? WireColours.paint(svg, w.colour) : colours[w.colour]) || '#64748b';
+      }
       function wire(r, d, dashed, ups, extra) {   // ``ups``: where it goes up over the wires of its twist ([x0, x1, y0,
         var w = r.w;   // y1]); ``extra``: a class of its own (a twin: a wire of its set drawn faint where it is not)
         function draw(layer, cls, clip) {
@@ -875,7 +894,6 @@
           el('path', { d: d, class: 'pd-wire-edge' + (dashed ? ' dashed' : '') }, g);
           var core = el('path', { d: d, class: 'pd-wire-core' + (dashed ? ' dashed' : '') }, g);
           core.style.stroke = dashed ? '#9ca3af' : colourOf(w);   // (a shield between its ellipses: no colour of its own)
-          if (w.colour === 'green/yellow' && !dashed) el('path', { d: d, class: 'pd-wire-core', style: 'stroke:#facc15', 'stroke-dasharray': '8 8' }, g);
           lines.push({ w: w, g: g });
         }
         draw(wiresG, 'pd-wire');
@@ -1133,11 +1151,20 @@
           }
           pickType.addEventListener('change', function () { post({ action: 'set_type', wire: w.id, type: kindPicked() }); });
           pickShield.addEventListener('change', function () { post({ action: 'set_type', wire: w.id, type: kindPicked() }); });
-          var rest = spot(at.rest, r.y, 130);
-          var pickColour = html('select', { 'aria-label': 'Colour', class: 'pd-colour' }, rest);
-          [''].concat(data.colours).forEach(function (c) { var o = html('option', { value: c }, pickColour); o.textContent = c || 'colour'; });
-          pickColour.value = w.colour || '';
-          pickColour.addEventListener('change', function () { post({ action: 'colour', wire: w.id, colour: pickColour.value }); });
+          var lead = [r.a, r.b].filter(goesOn)[0];   // a lead going on itself (not spliced)
+          var rest = spot(at.rest, r.y, lead ? 166 : 130);
+          var pickColour = WireColours.button(w.colour || '', function (v) { post({ action: 'colour', wire: w.id, colour: v }); },
+                                              'Colour of ' + byId[r.a.end].designator + ':' + r.a.pin, rest);
+          pickColour.classList.add('pd-colour');
+          pickColour.setAttribute('data-wire-colour', w.id);
+          if (lead) {   // the wire is the lead itself: its colour; or spliced to it (a wire of its own, a splice)
+            pickColour.disabled = true;
+            pickColour.title = 'The lead itself (' + byId[lead.end].designator + ':' + lead.pin + '): its colour';
+            var splice = html('button', { type: 'button', class: 'btn small', 'data-lead-splice': lead.end + ':' + lead.pin,
+                                          title: 'Splice a wire of its own to the lead ' + byId[lead.end].designator + ':' + lead.pin }, rest);
+            splice.textContent = '⑂';
+            splice.addEventListener('click', function () { post({ action: 'lead_splice', end: lead.end, pin: lead.pin, on: '1' }); });
+          }
           var gone = html('button', { type: 'button', class: 'btn small', 'aria-label': 'Take the wire away' }, rest);
           gone.textContent = '✕';
           gone.addEventListener('click', function () { post({ action: 'delete', wire: w.id }); });
@@ -1190,11 +1217,17 @@
           }
           pickType.addEventListener('change', function () { post(Object.assign({ action: 'splice_type', type: stretchKind() }, where)); });
           pickShield.addEventListener('change', function () { post(Object.assign({ action: 'splice_type', type: stretchKind() }, where)); });
-          var rest = spot(edge + dir * (6 + 2 * BOX + 10 + 350), sp.y, 130);
-          var pickColour = html('select', { 'aria-label': 'Colour', class: 'pd-colour' }, rest);
-          [''].concat(data.colours).forEach(function (c) { var o = html('option', { value: c }, pickColour); o.textContent = c || 'colour'; });
-          pickColour.value = w.colour || '';
-          pickColour.addEventListener('change', function () { post({ action: 'colour', wire: ids, colour: pickColour.value }); });
+          var unsplice = sp.rows.length === 1;   // a lead spliced to its one wire: unspliced, the lead goes on itself
+          var rest = spot(edge + dir * (6 + 2 * BOX + 10 + 350), sp.y, unsplice ? 166 : 130);
+          var pickColour = WireColours.button(sp.rows[0].w.colour || '', function (v) { post({ action: 'colour', wire: ids, colour: v }); },
+                                              'Colour of the wires of ' + sp.name.replace('S', 'Splice '), rest);   // (its wires': the
+          pickColour.classList.add('pd-colour');   // stretch is the lead's)
+          if (unsplice) {
+            var lone = html('button', { type: 'button', class: 'btn small on', 'data-lead-unsplice': contactKey,
+                                        title: 'Not spliced: the lead itself goes on to where its wire goes' }, rest);
+            lone.textContent = '⑂';
+            lone.addEventListener('click', function () { post({ action: 'lead_splice', end: sp.at.end, pin: sp.at.pin, on: '0' }); });
+          }
           var gone = html('button', { type: 'button', class: 'btn small', 'aria-label': 'Take the splice\'s wires away' }, rest);
           gone.textContent = '✕';
           gone.addEventListener('click', function () {
@@ -1242,16 +1275,10 @@
       }
 
       // the contacts, by the wires and on the faces, in the colour of their wire (a splice: its first wire's)
-      function light(hex) {   // a light colour: dark numbers on it
-        var m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
-        if (!m) return false;
-        var n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-        return 0.299 * r + 0.587 * g + 0.114 * b > 150;
-      }
       var tinted = {};
       rows.forEach(function (r) {
         if (!r.w.colour) return;
-        var c = colourOf(r.w);
+        var c = colourOf(r.w), text = WireColours.light(r.w.colour) ? '#1f2937' : '#fff';
         [[r.w.from, r.w.from_pin], [r.w.to, r.w.to_pin]].forEach(function (p) {
           var key = p[0] + ':' + p[1];
           if (!p[1] || tinted[key]) return;
@@ -1260,7 +1287,26 @@
             if (n.classList.contains('pd-splice') || n.classList.contains('pd-many')) return;   // (several colours)
             n.classList.add('wired');
             n.style.setProperty('--wire', c);
-            n.style.setProperty('--wire-text', light(c) ? '#1f2937' : '#fff');
+            n.style.setProperty('--wire-text', text);
+            n.classList.toggle('striped', WireColours.parts(r.w.colour).length > 1);
+          });
+        });
+      });
+
+      data.ends.forEach(function (e) {   // a pigtail's contacts: each in its lead's colour; one neither spliced nor wired ringed
+        Object.keys(e.face.leads || {}).forEach(function (pin) {
+          var lc = e.face.leads[pin], c = WireColours.paint(svg, lc), key = e.id + ':' + pin;
+          (lit[key] || []).forEach(function (n) {
+            if (n.classList.contains('pd-many')) return;
+            n.classList.add('wired', 'lead');
+            n.classList.remove('empty');   // (a lead is there, wired or not)
+            n.classList.toggle('loose', !Object.prototype.hasOwnProperty.call(signal, key));
+            if (c) { n.style.setProperty('--wire', c); n.style.setProperty('--wire-text', WireColours.light(lc) ? '#1f2937' : '#fff'); }
+            n.classList.toggle('striped', WireColours.parts(lc).length > 1);
+            var t = n.querySelector('title');
+            if (t && t.textContent.indexOf(' lead') === -1) {
+              t.textContent += ' · ' + e.face.leads[pin] + ' lead' + (Object.prototype.hasOwnProperty.call(signal, key) ? '' : ': neither spliced nor wired');
+            }
           });
         });
       });
@@ -1278,7 +1324,7 @@
         bar.querySelectorAll('[data-set]').forEach(function (b) { b.classList.toggle('on', b.dataset.set === state.picked); });
         svg.classList.toggle('picking', state.picked !== null);
         svg.querySelectorAll('.lit').forEach(function (n) { n.classList.remove('lit'); });
-        if (state.picked === null) return;
+        if (state.picked === null) { told([]); return; }
         var group = state.picked.indexOf('group:') === 0 ? state.picked.slice(6) : null;
         var pin = null;   // a contact picked: the wires on it
         if (state.picked.indexOf('pin:') === 0) {
@@ -1301,19 +1347,37 @@
             if (p[1]) (String(d.w.id).indexOf('splice-') === 0 ? atStub : atWire)[p[0] + ':' + p[1]] = true;
           });
         });
-        // a splice: its own row lit with its wires, its wires with its own row (one wire, cut at the splice)
+        // a splice a wire lit is in: all of it lit, its own row and every wire of it (one wire, cut at the splice)
+        var touched = {};
+        Object.keys(atWire).concat(Object.keys(atStub)).forEach(function (k) { if (splicedAt[k]) touched[k] = true; });
         lines.forEach(function (d) {
           if (d.g.classList.contains('lit')) return;
           var stub = String(d.w.id).indexOf('splice-') === 0;
           var keys = stub ? [d.w.from + ':' + d.w.from_pin] : [d.w.from + ':' + d.w.from_pin, d.w.to + ':' + d.w.to_pin];
-          var mine = keys.some(function (k) { return (stub ? atWire : atStub)[k]; });
-          if (mine) d.g.classList.add('lit');
+          if (!keys.some(function (k) { return touched[k]; })) return;
+          d.g.classList.add('lit');
+          keys.forEach(function (k) { (lit[k] || []).forEach(function (n) { n.classList.add('lit'); }); });
         });
+        var seen = {}, picked = [];   // the wires lit (each once; not a splice's own row): told, for their details
+        lines.forEach(function (d) {
+          if (!d.g.classList.contains('lit') || String(d.w.id).indexOf('splice-') === 0 || seen[d.w.id]) return;
+          seen[d.w.id] = true;
+          picked.push(data.wires.find(function (w) { return w.id === d.w.id; }) || d.w);
+        });
+        var splices = Object.keys(spliceAt).map(function (k) { return spliceAt[k]; })   // and the splices they are in
+          .filter(function (sp) { return touched[sp.at.end + ':' + sp.at.pin]; })
+          .map(function (sp) { return { name: sp.name, end: sp.at.end, pin: sp.at.pin, w: sp.row.w, count: sp.rows.length }; });
+        told(picked, splices);
+      }
+      function told(wires, splices) {   // what is picked, to whoever shows its details (the harness page's Wire card)
+        root.dispatchEvent(new CustomEvent('pinout-picked', { bubbles: true, detail: {
+          wires: wires, splices: splices || [], data: data, spliced: Object.keys(splicedAt), leadAt: leadAt } }));
       }
       var picked = state.picked;
       state.picked = null;
       svg.classList.remove('picking');
       if (picked !== null && (sets[picked] || groups0[String(picked).slice(6)]) && !editing) show(picked);
+      else told([]);
 
       html('span', { class: 'spacer' }, bar);
       var modes = html('span', { class: 'segmented' }, bar);

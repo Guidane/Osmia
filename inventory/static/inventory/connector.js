@@ -1,7 +1,10 @@
 /* The connector editor: a family's face as seen from the pin side. Contacts are dragged where they sit (on a grid of
    half the pitch, or freely), picked to renumber or take away, added. The outline is a box, a D-sub or round, fitted
    around them, or one of its own: its corners dragged, a new corner pulled out of the middle of an edge, a picked
-   corner taken away. The view fits the window; zoomed (buttons, the wheel) and moved by dragging what is empty. Saved as {shape, contacts: [[number, x, y]], outline: [[x, y]]} (inventory.faces fits it again). */
+   corner taken away. The view fits the window; zoomed (buttons, the wheel) and moved by dragging what is empty. Wire
+   leads (a pigtail): each contact a lead of its colour (picked with it; at first the colour code, 1 black, 2 brown, 3
+   red, …). Saved as {shape, contacts: [[number, x, y]], outline: [[x, y]], leads: {number: colour}} (inventory.faces
+   fits it again). */
 (function () {
   'use strict';
   var NS = 'http://www.w3.org/2000/svg', R = 10, PITCH = 26, MARGIN = 16, GRID = PITCH / 2, MAX_FIT = 4, K = 14;
@@ -12,6 +15,11 @@
   var shapeIn = document.querySelector('[data-shape]'), snapIn = document.querySelector('[data-snap]');
   var pickedBox = document.querySelector('[data-picked]'), numberIn = document.querySelector('[data-number]');
   var cornerBox = document.querySelector('[data-corner]');
+  var leadsIn = document.querySelector('[data-leads]'), leadBox = document.querySelector('[data-lead-colour]'), colourAt = document.querySelector('[data-colour]');
+  var CODE = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey', 'white'];
+  var leads = data.leads ? Object.assign({}, data.leads) : null;
+  function usual(n) { return /^\d+$/.test(n) && +n > 0 ? CODE[(+n - 1) % CODE.length] : 'black'; }
+  function leadOf(c) { if (!leads[c[0]]) leads[c[0]] = usual(c[0]); return leads[c[0]]; }
   var zoom = 1, pan = [0, 0], fitted = null, view = { scale: 1 }, panning = null, zoomLevel = document.querySelector('[data-zoom-level]');
 
   function el(tag, attrs, parent) {
@@ -83,9 +91,12 @@
     else if (shape === 'dsub') el('path', { d: 'M0,0 H' + w + ' L' + (w - K) + ',' + h + ' H' + K + ' Z', class: 'pd-face', 'stroke-linejoin': 'round' }, svg);
     else el('rect', { x: 0, y: 0, width: w, height: h, rx: 6, class: 'pd-face' }, svg);
     contacts.forEach(function (c) {
-      var g = el('g', { class: 'pd-pin conn-contact' + (c === picked ? ' chosen' : '') }, svg);
-      el('circle', { cx: c[1], cy: c[2], r: R }, g);
+      var g = el('g', { class: 'pd-pin conn-contact' + (c === picked ? ' chosen' : '') + (leads ? ' lead' : '') }, svg);
+      var dot = el('circle', { cx: c[1], cy: c[2], r: R }, g);
+      if (leads) dot.style.fill = WireColours.paint(svg, leadOf(c)) || '#1f2937';   // (striped: its stripes round it)
       var t = el('text', { x: c[1], y: c[2] + 4, class: 'pd-num' }, g);
+      if (leads) t.style.fill = WireColours.light(leadOf(c)) ? '#1f2937' : '#fff';
+      if (leads && WireColours.parts(leadOf(c)).length > 1) g.classList.add('striped');
       t.textContent = c[0];
       g.addEventListener('pointerdown', function (e) { start(e, { contact: c }); });
     });
@@ -106,8 +117,18 @@
     pickedBox.hidden = !picked;
     cornerBox.hidden = !corner;
     if (picked && document.activeElement !== numberIn) numberIn.value = picked[0];
+    leadBox.hidden = !(picked && leads);
+    if (picked && leads) {   // its colour: a button, the popup of three columns (base, stripe, 2nd stripe)
+      var lead = picked;
+      colourAt.replaceChildren(WireColours.button(leadOf(lead), function (v) { leads[lead[0]] = v || usual(lead[0]); draw(); },
+                                                  'Lead ' + lead[0]));
+    }
     var face = { shape: shape, contacts: contacts };
     if (shape === 'custom') face.outline = corners;
+    if (leads) {   // (just the contacts there are)
+      face.leads = {};
+      contacts.forEach(function (c) { face.leads[c[0]] = leadOf(c); });
+    }
     document.querySelector('[data-face]').value = JSON.stringify(face);
   }
 
@@ -174,7 +195,14 @@
     corner = null;
     draw();
   });
-  numberIn.addEventListener('input', function () { if (picked) { picked[0] = numberIn.value.trim(); draw(); } });
+  numberIn.addEventListener('input', function () {   // renumbered: its lead keeps its colour
+    if (!picked) return;
+    var now = numberIn.value.trim();
+    if (leads && leads[picked[0]] && !leads[now]) leads[now] = leads[picked[0]];
+    picked[0] = now;
+    draw();
+  });
+  leadsIn.addEventListener('change', function () { leads = leadsIn.checked ? {} : null; draw(); });
   numberIn.addEventListener('blur', function () { draw(); });
   document.querySelector('[data-remove]').addEventListener('click', takeAway);
   document.querySelector('[data-remove-corner]').addEventListener('click', takeAway);

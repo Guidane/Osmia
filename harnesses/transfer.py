@@ -59,7 +59,7 @@ One entry per wire, from a contact of a connector to a contact of a connector.
 - `from`, `to`: the connectors' designators. The same one on both: a loopback.
 - `from_pin`, `to_pin`: the contact numbers as printed on the connector ("1", "A", "12").
 - `signal`: what the wire carries ("+24 V", "0 V", "CAN H"). `to_signal`: a loopback's signal at its other end.
-- `colour`: one of COLOURS_HERE.
+- `colour`: one of COLOURS_HERE; or a base colour with one or two stripes round it, as `white/red` or `white/blue/red`.
 - `gauge`: "22 AWG", "0.5 mm²". A bare number is taken as AWG.
 - `length`: in mm, a number.
 - `definition`: the item number of the wire it is cut from, when known.
@@ -91,6 +91,8 @@ a set with other splices' stretches (twisted, shielded) and in a group, apart fr
 ```
 
 `bare`, `splice_bare`: in a shielded set, how much of the stretch (mm) is out of the shield at its contact and at the splice.
+`lead`: true on a connector's wire lead (a pigtail's) spliced to its one wire (with several wires it is a splice anyway).
+A lead with no splice goes itself to the contact its wire goes to.
 
 ## bundle
 
@@ -215,16 +217,23 @@ _COLOUR_WORDS = {'gray': 'grey', 'purple': 'violet', 'gn/ye': 'green/yellow', 'g
                  'green yellow': 'green/yellow', 'yellow/green': 'green/yellow', 'ge/gn': 'green/yellow', 'gnye': 'green/yellow',
                  'bk': 'black', 'bn': 'brown', 'rd': 'red', 'og': 'orange', 'ye': 'yellow', 'gn': 'green', 'bu': 'blue',
                  'vt': 'violet', 'gy': 'grey', 'wh': 'white', 'blk': 'black', 'brn': 'brown', 'red': 'red', 'org': 'orange',
-                 'yel': 'yellow', 'grn': 'green', 'blu': 'blue', 'vio': 'violet', 'gry': 'grey', 'wht': 'white'}
+                 'yel': 'yellow', 'grn': 'green', 'blu': 'blue', 'vio': 'violet', 'gry': 'grey', 'wht': 'white',
+                 'pk': 'pink', 'pnk': 'pink', 'tq': 'turquoise', 'turq': 'turquoise'}
 
 
 def _colour(value):
+    """A colour as Osmia keeps it ("white/red": a base colour and its stripes), from the many ways it is written."""
+    from .models import wire_colour
     text = ' '.join(str(value or '').lower().split())
     if not text:
         return ''
-    if text in COLOURS:
-        return text
-    return _COLOUR_WORDS.get(text) or _COLOUR_WORDS.get(text.replace(' ', '')) or ''
+    if text in COLOURS or wire_colour(text):
+        return wire_colour(text)
+    found = _COLOUR_WORDS.get(text) or _COLOUR_WORDS.get(text.replace(' ', ''))
+    if found:
+        return found
+    parts = [_COLOUR_WORDS.get(p, p) for p in text.replace('-', '/').replace(' ', '/').split('/') if p]   # (wh/rd, white-red)
+    return wire_colour('/'.join(parts))
 
 
 def _set_type(value):
@@ -366,7 +375,8 @@ def import_harness(data, setup):
             HarnessSplice.objects.create(harness=harness, end=end, pin=pin, wire_set=_text(sp.get('set'), 20), set_type=kind,
                                          wire_group=_text(sp.get('group'), 40),
                                          bare=_number(sp.get('bare'), f'Splice {i}', 'unshielded length'),
-                                         splice_bare=_number(sp.get('splice_bare'), f'Splice {i}', 'unshielded length'))
+                                         splice_bare=_number(sp.get('splice_bare'), f'Splice {i}', 'unshielded length'),
+                                         lead=bool(sp.get('lead')))
     for name, where in unknown.items():
         notes.append(f'"{name}" ({where}) is no family or item number Osmia knows; left out.')
     return harness, notes

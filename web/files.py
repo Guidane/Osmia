@@ -57,10 +57,10 @@ def file(request, pk):
 @login_required
 @require_POST
 def remove(request, pk):
+    from .archive import archived_or_said
     item = get_object_or_404(Attachment, pk=pk)
     obj = owner_of(item.content_type_id, item.object_id)
-    item.file.delete(save=False)
-    item.delete()
+    archived_or_said(request, item)   # (the file stays on the disk: in the Archive, to restore)
     return _answer(request, obj)
 
 

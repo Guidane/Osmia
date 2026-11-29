@@ -26,6 +26,12 @@ the console). Administrators add users, and can change anything in bulk, at `/ad
 switching it off (`manage.py demo --off`) takes exactly those away again; a demo item your real data uses by then (a real
 order of a demo item definition) is kept, and said. See `web/demo.py`.
 
+**Archive**: nothing is deleted for good by accident. 🗄 Archive (on every thing's page, and in place of every delete)
+takes something out with all that belongs to it (a harness's wires, a device's connectors, their files and pages)
+and keeps it in *their name → Archive*, to restore as it was, the links to it from elsewhere too. Something another
+needs (an item definition on an order, a setup with harnesses) is refused, saying what needs it. Only there, and
+only an administrator, deletes an archived one for good (its files from the disk too). See `web/archive.py`.
+
 **Moving the data** to another Osmia (or keeping a backup): an administrator exports everything to one .zip file — the
 database and every uploaded file — on *their name → Export / import*, or with `manage.py export_data [file.zip]`.
 Importing it elsewhere (same page, or `manage.py import_data file.zip`) replaces *all* the data there, users too; what

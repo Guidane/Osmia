@@ -11,6 +11,7 @@ class Setup(models.Model):
     code = models.CharField(max_length=50, blank=True)
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     department = models.ForeignKey('accounts.Department', null=True, blank=True, on_delete=models.SET_NULL, related_name='setups')
     in_project = models.ForeignKey('work.Project', null=True, blank=True, on_delete=models.SET_NULL, related_name='setups',
@@ -37,7 +38,7 @@ class Placement(models.Model):
     setup = models.ForeignKey(Setup, on_delete=models.CASCADE, related_name='placements')
     key = models.CharField(max_length=40)
     kind = models.CharField(max_length=10, choices=Kind)
-    device = models.ForeignKey('devices.Device', null=True, blank=True, on_delete=models.PROTECT, related_name='placements')
+    device = models.ForeignKey('devices.Device', null=True, blank=True, on_delete=models.CASCADE, related_name='placements')   # (archived: out of the setup)
     label = models.CharField(max_length=100, blank=True)          # a device's name in the setup, e.g. Load board 2
     x = models.IntegerField(default=0)
     y = models.IntegerField(default=0)
@@ -51,6 +52,23 @@ class Placement(models.Model):
 
     def __str__(self):
         return f'{self.setup}: {self.key}'
+
+    def ghost(self):
+        """How it was drawn in its setup's diagram, kept when it is archived (``web.archive``): the diagram draws it
+        faded from then on (its device's box and connectors; a harness's ends, where they plugged in)."""
+        from .contents import spot
+        if self.kind == self.Kind.DEVICE and self.device_id:
+            d = self.device
+            return {'kind': 'device', 'key': self.key, 'label': self.label or d.number, 'number': d.number, 'name': d.name,
+                    'colour': d.colour, 'x': self.x, 'y': self.y,
+                    'connectors': [{'id': c.pk, 'designator': c.designator, 'name': c.name, 'side': c.side, 'along': c.along}
+                                   for c in d.connectors.all()]}
+        if self.kind == self.Kind.HARNESS and self.harness_id:
+            h = self.harness
+            return {'kind': 'harness', 'key': self.key, 'number': h.number, 'name': h.name, 'handles': self.handles,
+                    'ends': [{'id': str(e.pk), 'designator': e.designator, 'device': spot(self.ends.get(str(e.pk)))[0],
+                              'connector': spot(self.ends.get(str(e.pk)))[1]} for e in h.ends.all()]}
+        return None
 
 
 class HarnessRequest(models.Model):

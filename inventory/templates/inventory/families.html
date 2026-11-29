@@ -23,14 +23,15 @@
     </form>
     <div class="card flush">
       <table class="list browser-list">
-        <tr><th>Family</th>{% if not group %}<th>Branch</th>{% endif %}<th class="num">Contacts</th><th>Genders</th><th class="num">Item definitions</th></tr>
+        <tr><th>Family</th>{% if not group %}<th>Branch</th>{% endif %}<th class="num">Contacts</th><th>Genders</th><th class="num">Item definitions</th><th></th></tr>
         {% for f in families %}<tr data-row="{{ f.pk }}" data-brief-url="{% url 'inventory:family_brief' f.pk %}" class="{% if picked.pk == f.pk %}on{% endif %}" tabindex="0">
           <td><a href="{{ f.get_absolute_url }}">{{ f.name }}</a></td>
           {% if not group %}<td class="small">{{ f.group.name|default:"" }}</td>{% endif %}
           <td class="num">{{ f.face.contacts|length|default:"" }}</td>
           <td class="small">{% for b in f.branches.all %}{{ b.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
           <td class="num">{{ f.n }}</td>
-        </tr>{% empty %}<tr><td colspan="5" class="empty small">{% if q or group %}No families match.{% else %}No families yet.{% endif %}</td></tr>{% endfor %}
+          {% include "web/_archive_cell.html" with thing=f kind="family" %}
+        </tr>{% empty %}<tr><td colspan="6" class="empty small">{% if q or group %}No families match.{% else %}No families yet.{% endif %}</td></tr>{% endfor %}
       </table>
     </div>
   </div>

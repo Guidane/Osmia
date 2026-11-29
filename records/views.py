@@ -304,8 +304,9 @@ def fields(request, pk=None):
 @require_POST
 def field_delete(request, pk):
     found = get_object_or_404(Attribute, pk=pk, category=None)
-    found.delete()
-    messages.success(request, f'{found.name} is taken away, with what was filled in for it.')
+    from web.archive import archived_or_said
+    if archived_or_said(request, found):
+        messages.success(request, f'{found.name} is archived, with what was filled in for it (your name → Archive, to restore).')
     return redirect('records:fields')
 
 

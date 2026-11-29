@@ -15,7 +15,7 @@ from django.db.models import Max
 from accounts.models import Department
 from budgets.models import Budget, Cost
 from devices.models import Connector, Device, Pin
-from harnesses.models import Harness, HarnessEnd, HarnessItem, Wire
+from harnesses.models import Harness, HarnessEnd, HarnessItem, HarnessSplice, Wire
 from inventory import stock
 from inventory.models import Attribute, Branch, Category, Family, Location, ItemDefinition, DefinitionLink, DefinitionValue, Vendor, definition_or_family
 from orders import service
@@ -132,6 +132,22 @@ def _make(user):
     ItemDefinition.objects.filter(number='DSUB-25-RECEPT').update(family=dsub25, branch=Branch.objects.create(family=dsub25, name='socket', contacts='socket'))
     ItemDefinition.objects.filter(number__in=['DSUB-9-PLUG', 'DSUB-9-PLUG-B']).update(family=dsub9, branch=pin)
     ItemDefinition.objects.filter(number='DSUB-9-RECEPT').update(family=dsub9, branch=socket)
+    # connectors with wire leads (pigtails) in place of contacts: a D-sub 9 socket in the colour code, an M12 in the M12 one
+    tail9 = Family.objects.create(name='Pigtail 9', group=dsubs, face=dict(start('staggered', 9), leads={
+        str(n): c for n, c in enumerate(['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey'], 1)}))
+    m12_tail = Family.objects.create(name='M12 5-pin pigtail', group=m12s, face=dict(start('circle', 5), leads={
+        '1': 'brown', '2': 'white', '3': 'blue', '4': 'black', '5': 'grey'}))
+    m12_17 = Family.objects.create(name='M12 17-pin pigtail', group=m12s, face=dict(start('circle', 17), leads={   # (DIN 47100:
+        str(n): c for n, c in enumerate(DIN_47100[:17], 1)}))                                                # two-colour leads too)
+    for number, description, family, category in (
+            ('DSUB-9-PIGTAIL', 'D-sub 9 socket with 300 mm leads', tail9, 'D-sub'),
+            ('M12-5-PIGTAIL', 'M12 5-pin socket with 500 mm leads', m12_tail, 'M12'),
+            ('M12-17-PIGTAIL', 'M12 17-pin socket with 1 m leads (DIN 47100 colours)', m12_17, 'M12')):
+        definitions[number] = ItemDefinition.objects.create(number=number, description=description, category=categories[category],
+                                                            vendor=vendors['Acme Connectors'], price=Decimal('6.40'), minimum=2,
+                                                            family=family, branch=Branch.objects.create(family=family, name='socket', contacts='socket'))
+        Branch.objects.create(family=family, name='pin', contacts='pin')
+        stock.add(definitions[number], 6, store, user, 'demo')
     workshop = Category.objects.create(name='Workshop')
     crimpers = Category.objects.create(name='Crimp tools', parent=workshop)
     lab = Category.objects.create(name='Lab equipment', parent=workshop)
@@ -234,6 +250,8 @@ def _make(user):
         ('P2:5', 'P7:2', 'white', '', 'DATA5', 'Shielded twisted'), ('P2:18', 'P7:7', 'brown', '', 'DATA5', 'Shielded twisted'),
         ('P2:6', 'P7:3', 'green', '', 'DATA5', 'Shielded twisted'),                                                        # a twist of three
         ('P2:7', 'P7:5', 'grey', '', 'DATA5', 'Shield')], definitions, user)
+    _pigtail_adapter(definitions, user)
+    _sensor_breakout(definitions, user)
     Harness.objects.filter(pk=bus.pk).update(notes='Keep it under 50 cm: the rack is tight behind the controller.')
     ctrl = contents.place(setup, kind='device', device_id=devices['CTRL-100'].pk, label='Controller', x=40, y=60)
     first = contents.place(setup, kind='device', device_id=devices['LOAD-200'].pk, label='Load board 1', x=420, y=40)
@@ -384,6 +402,74 @@ def _work(user, engineering, setups, devices, psu, definitions, orders):
     _page('Assembly', '<p>Gold plated contacts only. Tighten the jack screws to 0.3 Nm.</p>', user, owner=definitions['DSUB-9-PLUG'])
     _page('Wiring notes', '<p>Each D-sub 9 gets two power wires and one shielded data set. The motor driver\'s power is spliced '
           'from the sensor\'s.</p>', user, owner=devices['HUB-500'])
+
+# the colours of a cable's wires by DIN 47100: one colour, then a base colour with a stripe
+DIN_47100 = ['white', 'brown', 'green', 'yellow', 'grey', 'pink', 'blue', 'red', 'black', 'violet', 'grey/pink', 'red/blue',
+             'white/green', 'brown/green', 'white/yellow', 'yellow/brown', 'white/grey', 'grey/brown']
+
+
+def _sensor_breakout(definitions, user):
+    """A pigtail with two-colour leads (an M12 17-pin, DIN 47100) to a D-sub 25: each lead going on itself, lead 12
+    (red/blue) spliced to two wires, lead 17 (white/grey) spliced to a wire of three colours (white with blue and red)."""
+    h = Harness.objects.create(name='Sensor breakout', status='draft',
+                               description='An M12 17-pin sensor pigtail broken out to a D-sub 25 for the test rig.')
+    p1 = HarnessEnd.objects.create(harness=h, designator='P1', position=0, side='left', definition=definitions['M12-17-PIGTAIL'])
+    p2 = HarnessEnd(harness=h, designator='P2', position=1, side='right')
+    p2.used = definition_or_family('DSUB-25-PLUG')
+    p2.save()
+    signals = ['+24 V', '0 V', 'CH1', 'CH2', 'CH3', 'CH4', 'CH5', 'CH6', 'CH7', 'CH8', 'TX', 'ENABLE', 'RX', 'CLK', 'DATA', 'SYNC', 'Shield']
+    for n, signal in enumerate(signals, 1):
+        lead = DIN_47100[n - 1]
+        if n == 17:   # spliced to a wire of its own: white with blue and red stripes
+            Wire.objects.create(harness=h, from_end=p1, from_pin='17', to_end=p2, to_pin='25', signal=signal, colour='white/blue/red',
+                                gauge='22 AWG', length=Decimal(250), definition=definitions['WIRE-22-BLK'])
+            continue
+        Wire.objects.create(harness=h, from_end=p1, from_pin=str(n), to_end=p2, to_pin=str(n), signal=signal, colour=lead, gauge='24 AWG')
+    Wire.objects.create(harness=h, from_end=p1, from_pin='12', to_end=p2, to_pin='24', signal='ENABLE', colour='red/blue',
+                        gauge='24 AWG', length=Decimal(250), definition=definitions['WIRE-22-RED'])   # (lead 12: now two wires, a splice)
+    Wire.objects.filter(harness=h, from_pin='12', to_pin='12').update(length=Decimal(250), definition=definitions['WIRE-22-RED'])
+    HarnessSplice.objects.create(harness=h, end=p1, pin='17', lead=True)
+    Harness.objects.filter(pk=h.pk).update(notes='P1\'s leads are in the DIN 47100 colours: from 11 on, a base colour with a '
+                                                 'stripe (11 grey/pink, 12 red/blue, …). Lead 17 is spliced to a white wire with '
+                                                 'a blue and a red stripe.')
+    versions.save(h, user, 'first')
+    return h
+
+
+def _pigtail_adapter(definitions, user):
+    """A harness with two pigtails (connectors with wire leads) on the left, to two D-sub 9s on the right: their leads
+    going on themselves, one spliced to a wire of its own, one spliced to two wires (to both D-subs); every lead used."""
+    h = Harness.objects.create(name='Pigtail adapter', status='draft',
+                               description='The fan controller\'s pigtail and an M12 sensor pigtail, to two D-sub 9s.')
+    ends = {}
+    for position, (designator, definition, side) in enumerate((('P1', 'DSUB-9-PIGTAIL', 'left'), ('P2', 'DSUB-9-PLUG', 'right'),
+                                                               ('P3', 'DSUB-9-PLUG', 'right'), ('P4', 'M12-5-PIGTAIL', 'left'))):
+        ends[designator] = HarnessEnd.objects.create(harness=h, designator=designator, position=position, side=side,
+                                                     definition=definitions[definition])
+    for a, b, colour, signal, definition in (
+            ('P1:1', 'P2:1', 'black', '0 V', ''),                    # the lead itself, to the D-sub (in its colour)
+            ('P1:2', 'P2:2', 'brown', 'TX', ''),
+            ('P1:3', 'P2:3', 'red', '+24 V', 'WIRE-22-RED'),        # spliced to a wire of its own (below)
+            ('P1:4', 'P2:4', 'orange', 'FAN', 'WIRE-22-BLK'),       # spliced to two wires: to both D-subs
+            ('P1:4', 'P3:4', 'orange', 'FAN', 'WIRE-22-BLK'),
+            ('P1:5', 'P3:5', 'yellow', 'RX', ''),
+            ('P1:6', 'P3:6', 'green', 'TACH', ''),
+            ('P1:7', 'P3:7', 'blue', 'PWM', ''),
+            ('P1:8', 'P2:5', 'violet', 'SENSE', ''),
+            ('P1:9', 'P3:9', 'grey', 'Shield', ''),
+            ('P4:1', 'P2:9', 'brown', '+24 V', ''), ('P4:2', 'P3:2', 'white', 'SENSE 2', ''), ('P4:3', 'P2:8', 'blue', '0 V', ''),
+            ('P4:4', 'P3:8', 'black', 'OUT', ''), ('P4:5', 'P3:1', 'grey', 'Shield', '')):
+        start, a = ends[a.split(':')[0]], a.split(':')[1]
+        to, b = ends[b.split(':')[0]], b.split(':')[1]
+        Wire.objects.create(harness=h, from_end=start, from_pin=a, to_end=to, to_pin=b, signal=signal, colour=colour, gauge='22 AWG',
+                            length=Decimal(300), definition=definitions[definition] if definition else None)
+    HarnessSplice.objects.create(harness=h, end=ends['P1'], pin='3', lead=True)
+    HarnessItem.objects.create(harness=h, definition=definitions['TIE-100'], quantity=3)
+    Harness.objects.filter(pk=h.pk).update(notes='P1 and P4 are pigtails: their leads go on themselves to the D-subs, except P1\'s '
+                                                 'lead 3 (a wire of its own, spliced) and lead 4 (spliced to both D-subs).')
+    versions.save(h, user, 'first')
+    return h
+
 
 def _harness(setup, name, ends, wires, definitions, user):
     h = Harness.objects.create(setup=setup, name=name, status='released')

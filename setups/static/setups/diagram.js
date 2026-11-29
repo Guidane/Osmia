@@ -4,7 +4,8 @@
    a pill joined to the squares of the connectors its ends plug into, each line with a handle (grey: it finds its own
    way; click or drag it to pin it there, blue; click a blue one to let it go). Drag a box to move it (saved in the
    setup), its lines going with it; click a box or a harness to find it in the lists below. Zoom with the buttons or Ctrl + the
-   wheel; drag the background to move around. */
+   wheel; drag the background to move around. What was archived out of the setup (ghost: true) is drawn faded where it
+   was, and can't be moved or picked. */
 (function () {
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
@@ -72,6 +73,8 @@
     data.devices.forEach(function (d) { byKey[d.key] = d; });
     var view = null, zoomed = false;   // the part of the drawing shown; zoomed: chosen by hand, so it stays
     var handleAt = {};                 // harness key + end: where its handle is drawn now
+    var editing = false;               // View (only looked at, clicked for details) or Edit (moved, linked)
+    var shown = null;                  // 'har-' / 'dev-' + key: what the card beside the drawing shows
 
     function port(end) {   // where an end's line meets its device: its connector's square, else the right side
       var d = byKey[end.device];
@@ -103,8 +106,8 @@
       svg.innerHTML = '';
       lines = el('g', {}, svg); boxes = el('g', {}, svg); squares = el('g', {}, svg); pills = el('g', {}, svg);
       data.devices.forEach(function (d) {
-        var g = el('g', { class: 'device', 'data-key': d.key, transform: 'translate(' + d.x + ',' + d.y + ')' }, boxes);
-        el('title', {}, g).textContent = d.number + ' · ' + d.name;
+        var g = el('g', { class: 'device' + (d.ghost ? ' ghost' : ''), 'data-key': d.key, transform: 'translate(' + d.x + ',' + d.y + ')' }, boxes);
+        el('title', {}, g).textContent = d.ghost ? d.said : d.number + ' · ' + d.name;
         d.box = el('rect', { rx: 8, class: 'box' }, g);
         d.bar = el('rect', { height: 6, rx: 3, fill: d.colour }, g);
         d.name_ = text(g, 0, 0, d.label, 'label');
@@ -130,20 +133,21 @@
           c = { x: ports.reduce(function (s, p) { return s + p.x + p.n.x * reach; }, 0) / ports.length,
                 y: ports.reduce(function (s, p) { return s + p.y + p.n.y * reach; }, 0) / ports.length };
         }
-        var cls = 'harness' + (h.bad ? ' bad' : '');
+        var cls = 'harness' + (h.bad ? ' bad' : '') + (h.ghost ? ' ghost' : '') + (shown === 'har-' + h.key ? ' lit' : '');
         ports.forEach(function (p) {
           var pinned = h.handles[p.end.id];
           var at = pinned ? { x: pinned[0], y: pinned[1] } : { x: (p.x + p.n.x * 40 + c.x) / 2, y: (p.y + p.n.y * 40 + c.y) / 2 };
           handleAt[h.key + ':' + p.end.id] = at;
           el('path', { d: curve([{ x: p.x, y: p.y }, at, c], p.n), class: 'wire ' + cls }, lines);
+          if (h.ghost) { if (!p.c) el('circle', { cx: p.x, cy: p.y, r: 4, class: 'port ' + cls }, lines); return; }   // (no handles)
           var dot = el('circle', { cx: at.x, cy: at.y, r: 5, class: 'handle' + (pinned ? ' pinned' : ''), 'data-harness': h.key, 'data-end': p.end.id }, pills);
           el('title', {}, dot).textContent = pinned ? 'Pinned: click to let it go, drag to move it' : 'Click or drag to pin the line here';
           if (p.c) used[p.d.key + ':' + p.c.id] = cls;
           else el('circle', { cx: p.x, cy: p.y, r: 4, class: 'port ' + cls }, lines);
         });
         var label = h.number, w = 16 + label.length * 7.5;
-        var pill = el('g', { class: 'pill ' + cls, 'data-harness': h.key }, pills);
-        el('title', {}, pill).textContent = h.number + ' ' + h.name + (h.bad ? ' (see what to look at)' : '');
+        var pill = el('g', { class: 'pill ' + cls, 'data-harness': h.ghost ? null : h.key }, pills);
+        el('title', {}, pill).textContent = h.ghost ? h.said : h.number + ' ' + h.name + (h.bad ? ' (see what to look at)' : '');
         el('rect', { x: c.x - w / 2, y: c.y - 11, width: w, height: 22, rx: 11 }, pill);
         text(pill, c.x, c.y + 4, label, 'pill-label');
       });
@@ -153,7 +157,7 @@
         var sa = size(a), sb = size(b);
         var ax = a.x + sa.w / 2, ay = a.y + sa.h / 2, bx = b.x + sb.w / 2, by = b.y + sb.h / 2;
         el('path', { d: 'M' + ax + ',' + ay + ' L' + bx + ',' + by, class: 'requested' }, lines);
-        var mark = el('g', { class: 'pill requested-pill', 'data-request': r.id }, pills);
+        var mark = el('g', { class: 'pill requested-pill' + (shown === 'req-' + r.id ? ' lit' : ''), 'data-request': r.id }, pills);
         el('title', {}, mark).textContent = 'Asked for: ' + r.text;
         el('rect', { x: (ax + bx) / 2 - 34, y: (ay + by) / 2 - 10, width: 68, height: 20, rx: 10 }, mark);
         text(mark, (ax + bx) / 2, (ay + by) / 2 + 4, 'requested', 'pill-label');
@@ -161,8 +165,9 @@
       data.devices.forEach(function (d) {
         d.connectors.forEach(function (c) {
           var at = spot(d, c), w = Math.max(24, 12 + c.designator.length * 7), on = used[d.key + ':' + c.id];
-          var sq = el('g', { class: 'sq' + (on ? ' on ' + on : ''), 'data-device': d.key, 'data-connector': c.id }, squares);
-          el('title', {}, sq).textContent = c.designator + (c.name ? ' ' + c.name : '') + ': ' + c.pins.length + ' pin' + (c.pins.length === 1 ? '' : 's');
+          var sq = el('g', { class: 'sq' + (on ? ' on ' + on : '') + (d.ghost ? ' ghost' : ''), 'data-device': d.key, 'data-connector': c.id }, squares);
+          if (d.ghost) { el('title', {}, sq).textContent = c.designator + ' · ' + d.said; }
+          else el('title', {}, sq).textContent = c.designator + (c.name ? ' ' + c.name : '') + ': ' + c.pins.length + ' pin' + (c.pins.length === 1 ? '' : 's');
           el('rect', { x: at.x - w / 2, y: at.y - 10, width: w, height: 20, rx: 3 }, sq);
           text(sq, at.x, at.y + 4, c.designator, 'sq-label');
         });
@@ -272,7 +277,13 @@
 
     svg.addEventListener('pointerdown', function (ev) {
       var t = ev.target, g = t.closest('.device'), pill = t.closest('.pill'), sq = t.closest('.sq'), dot = t.closest('.handle');
-      if (dot) {   // a harness line's handle
+      if (t.closest('.ghost')) {   // archived: only to look at; the background still moves the view
+        pan = { at: point(ev) };
+        svg.classList.add('panning');
+      } else if (dot && !editing) {   // (in View: the background's)
+        pan = { at: point(ev) };
+        svg.classList.add('panning');
+      } else if (dot) {   // a harness line's handle
         var h = harness(dot.getAttribute('data-harness'));
         pull = { h: h, end: dot.getAttribute('data-end'), was: !!h.handles[dot.getAttribute('data-end')], moved: false };
       } else if (pill) {
@@ -280,7 +291,7 @@
         return;
       } else if (sq) {   // along the outline: moved; away from it: a harness to another square; a click: its pinout
         var from = square(sq);
-        grab = { from: from, start: point(ev), side: from.c.side, along: from.c.along, mode: null, at: spot(from.d, from.c) };
+        grab = { from: from, start: point(ev), side: from.c.side, along: from.c.along, mode: null, at: spot(from.d, from.c), view: !editing };
       } else if (g) {
         var dev = byKey[g.getAttribute('data-key')], p = point(ev);
         drag = { d: dev, dx: p.x - dev.x, dy: p.y - dev.y, moved: false, g: g };
@@ -300,6 +311,7 @@
         return;
       }
       if (grab) {
+        if (grab.view) return;   // (in View a square is only clicked, for its pinout)
         p = point(ev);
         if (!grab.mode && Math.hypot(p.x - grab.start.x, p.y - grab.start.y) < 5) return;
         if (grab.mode !== 'link' && outside(grab.from.d, p) > 30) {   // pulled away: a harness, the square back where it was
@@ -325,7 +337,7 @@
         show();
         return;
       }
-      if (!drag) return;
+      if (!drag || !editing) return;
       p = point(ev);
       var x = Math.round((p.x - drag.dx) / 10) * 10, y = Math.round((p.y - drag.dy) / 10) * 10;
       if (x === drag.d.x && y === drag.d.y) return;
@@ -377,15 +389,72 @@
     if (opts.connect) opts.connect.querySelector('[data-all-wires]').addEventListener('change', function (ev) {
       opts.connect.querySelectorAll('[name=wire]').forEach(function (t) { t.checked = ev.target.checked; });
     });
+    if (opts.modes) opts.modes.querySelectorAll('[data-mode]').forEach(function (b) {   // View | Edit, as on a harness's pinout
+      b.addEventListener('click', function () {
+        editing = b.dataset.mode === 'edit';
+        opts.modes.querySelectorAll('[data-mode]').forEach(function (o) { o.classList.toggle('on', o === b); });
+        svg.classList.toggle('editing', editing);
+      });
+    });
     (opts.zoom || []).forEach(function (b) {
       b.addEventListener('click', function () {
         if (b.dataset.zoom === 'fit') fit(); else zoom(b.dataset.zoom === 'in' ? 1 / 1.25 : 1.25);
       });
     });
 
+    var card = opts.card, asked = 0;
+    function lit(id) {   // the harness or device shown in the card, picked out in the drawing
+      shown = id;
+      svg.querySelectorAll('.device').forEach(function (g) { g.classList.toggle('lit', 'dev-' + g.getAttribute('data-key') === id); });
+      harnesses();
+    }
+    function closeCard() {
+      asked += 1;
+      card.hidden = true;
+      card.querySelector('[data-diagram-pick-body]').innerHTML = '';
+      card.dataset.showing = '';
+      lit(null);
+      window.dispatchEvent(new Event('resize'));
+    }
+    if (card) card.querySelector('[data-close]').addEventListener('click', closeCard);
     function pick(id) {
       var row = document.getElementById(id);
       if (!row) return;
+      if (card && row.dataset.briefUrl && /^(har|dev)-/.test(id)) {   // its details in the card beside the drawing
+        if (card.dataset.showing === id) { closeCard(); return; }   // clicked again: closed
+        var mine = ++asked, was = card.hidden;
+        card.dataset.showing = id;
+        lit(id);
+        fetch(row.dataset.briefUrl, { headers: { 'X-Requested-With': 'fetch' } }).then(function (r) { return r.text(); }).then(function (html) {
+          if (mine !== asked) return;
+          card.querySelector('[data-diagram-pick-body]').innerHTML = html;
+          card.hidden = false;
+          document.dispatchEvent(new CustomEvent('brief', { detail: card }));
+          if (was) window.dispatchEvent(new Event('resize'));
+        });
+        return;
+      }
+      if (card && /^req-/.test(id)) {   // a request: its row's details (and its Done / Cancel) in the card, no brief to fetch
+        if (card.dataset.showing === id) { closeCard(); return; }
+        var hidden = card.hidden, brief = document.createElement('div'), head = document.createElement('div'), h = document.createElement('h3');
+        asked += 1;
+        card.dataset.showing = id;
+        lit(id);
+        brief.className = 'brief request-brief';
+        head.className = 'brief-head';
+        h.textContent = 'Harness request';
+        head.appendChild(h);
+        brief.appendChild(head);
+        row.querySelectorAll('td').forEach(function (td) {
+          var part = document.createElement('div');
+          part.innerHTML = td.innerHTML;
+          brief.appendChild(part);
+        });
+        card.querySelector('[data-diagram-pick-body]').replaceChildren(brief);
+        card.hidden = false;
+        if (hidden) window.dispatchEvent(new Event('resize'));
+        return;
+      }
       var panel = row.closest('[data-panel]'), link = panel && document.querySelector('a[data-section="' + panel.dataset.panel + '"]');
       if (panel && panel.hidden && link) link.click();   // its list in the tree's panel, its details on the right
       document.querySelectorAll('tr.placed.picked').forEach(function (r) { r.classList.remove('picked'); });

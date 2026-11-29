@@ -23,7 +23,7 @@ from web.shortcuts import edit_page, errors
 from web.forms import TreeForm, initial_for
 
 from . import contents
-from .models import HarnessRequest, Setup
+from .models import Placement, HarnessRequest, Setup
 
 GRID_X, GRID_Y = 300, 240   # where new devices go on the diagram: a grid of four across
 
@@ -101,7 +101,27 @@ def _diagram(setup, rows, found):
                                      'bad': key in bad, 'handles': row['handles'],
                                      'ends': [{'id': str(e.pk), 'designator': e.designator, 'device': contents.spot(row['ends'].get(str(e.pk)))[0],
                                                'connector': contents.spot(row['ends'].get(str(e.pk)))[1]} for e in h.ends.all()]})
+    _ghosts(setup, rows, out)
     return out
+
+
+def _ghosts(setup, rows, out):
+    """What was archived out of ``setup`` (even deleted for good since), drawn faded where it was: a device's box and
+    connectors, a harness's lines to where its ends plugged in (``web.archive``: the ``ghost`` it left). Not where
+    something else is now, nor once dismissed."""
+    from web.models import ArchivedEffect
+    for e in ArchivedEffect.objects.filter(kind='setup', object_id=setup.pk).exclude(ghost=None).select_related('entry'):
+        g = dict(e.ghost)
+        if g.get('key') in rows or Placement.objects.filter(pk=e.row).exists():
+            continue
+        g.update(ghost=True, said=e.title + (' (archived)' if e.entry_id else ' (deleted for good)'))
+        if g.pop('kind', None) == 'device':
+            for c in g.get('connectors', []):
+                c['pins'] = []
+            out['devices'].append(g)
+        elif not any(h.get('number') == g.get('number') for h in out['harnesses']):   # (not placed again meanwhile)
+            g.setdefault('handles', {})
+            out['harnesses'].append(g)
 
 
 def _harness_choices(setup):

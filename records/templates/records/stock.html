@@ -17,13 +17,14 @@
     </form>
     <div class="card flush">
       <table class="list browser-list">
-        <tr><th></th><th>Item number</th><th>Description</th>{% if not category %}<th>Category</th>{% endif %}<th class="num">In stock</th><th>Locations</th></tr>
+        <tr><th></th><th>Item number</th><th>Description</th>{% if not category %}<th>Category</th>{% endif %}<th class="num">In stock</th><th>Locations</th><th></th></tr>
         {% for row in rows %}{% with d=row.definition %}<tr data-row="{{ d.pk }}" data-brief-url="{% url 'inventory:definition_brief' d.pk %}" class="{% if picked.pk == d.pk %}on{% endif %}" tabindex="0">
           <td class="thumb-cell">{% thumb d %}</td><td><a href="{{ d.get_absolute_url }}">{{ d.number }}</a></td><td>{{ d.description }}</td>
           {% if not category %}<td class="small">{{ d.category|link|default:"" }}</td>{% endif %}
           <td class="num{% if row.low %} low{% endif %}">{{ row.quantity|qty }} <span class="muted small">{{ d.unit }}</span></td>
           <td class="small">{% for place, n in row.places %}{{ place|link }} <span class="muted">{{ n|qty }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</td>
-        </tr>{% endwith %}{% empty %}<tr><td colspan="6" class="empty small">{% if q or category or location %}Nothing in stock matches.{% else %}Nothing in stock yet.{% endif %}</td></tr>{% endfor %}
+          {% with title="the stock of "|add:d.number %}{% include "web/_archive_cell.html" with thing=d kind="stock" title=title %}{% endwith %}
+        </tr>{% endwith %}{% empty %}<tr><td colspan="7" class="empty small">{% if q or category or location %}Nothing in stock matches.{% else %}Nothing in stock yet.{% endif %}</td></tr>{% endfor %}
       </table>
     </div>
   </div>

@@ -137,6 +137,31 @@ def demo_data(request):
 
 
 @login_required
+def export_data(request):
+    """Administrators pick what of Osmia's data to export: one Osmia data file (JSON) the Import page takes in again
+    (here, or in another Osmia). Uploaded files and pictures are not in it."""
+    import json
+    from datetime import datetime
+
+    from django.http import Http404, HttpResponse
+
+    from .export import SECTIONS, data_file
+    if not request.user.is_superuser:
+        raise Http404
+    if request.method == 'POST':
+        picked = [s for s, _, _ in SECTIONS if request.POST.get(s)]
+        if not picked:
+            messages.error(request, 'Pick what to export.')
+            return redirect('web:export')
+        text = json.dumps(data_file(picked), indent=1, ensure_ascii=False)
+        response = HttpResponse(text, content_type='application/json; charset=utf-8')
+        name = picked[0].replace('_', '-') if len(picked) == 1 else 'data'
+        response['Content-Disposition'] = f'attachment; filename="osmia-{name}-{datetime.now():%Y-%m-%d-%H%M}.json"'
+        return response
+    return render(request, 'web/export.html', {'sections': SECTIONS})
+
+
+@login_required
 def transfer(request):
     """Administrators export all the data to a file, or replace it all with an export (from another Osmia)."""
     from datetime import datetime
@@ -319,3 +344,70 @@ def ai_instructions(request):
     response = HttpResponse(ai.describe(), content_type='text/markdown; charset=utf-8')
     response['Content-Disposition'] = 'attachment; filename="osmia-ai-instructions.md"'
     return response
+
+
+LISTS = {'project': 'work:list', 'setup': 'setups:list', 'harness': 'harnesses:list', 'device': 'devices:list',
+         'definition': 'inventory:definitions', 'family': 'inventory:families', 'order': 'orders:list', 'vendor': 'inventory:vendors',
+         'budget': 'budgets:list', 'record': 'records:stock', 'stock': 'records:stock', 'location': 'inventory:locations', 'page': 'web:docs'}   # where to go after
+
+
+@login_required
+@require_POST
+def archive_thing(request, kind, pk):
+    """A thing (``web.things``) archived, with all that belongs to it (``web.archive``): then the list it was in."""
+    from .archive import archived_or_said
+    from .things import thing
+    back = request.POST.get('next', '')   # (from a list: that list again)
+    back = back if back.startswith('/') and not back.startswith('//') else None
+    title = None
+    if kind == 'stock':   # an item definition's stock (its records in a location), as one
+        from records.models import Record
+        definition = thing('definition', pk)
+        obj, title = list(Record.objects.filter(definition=definition, quantity__gt=0).exclude(location=None)), f'Stock of {definition}'
+        home = definition.get_absolute_url()
+    else:
+        obj = thing(kind, pk)
+        home = obj.get_absolute_url()
+    if not archived_or_said(request, obj, title):
+        return redirect(back or home)
+    messages.success(request, f'{title or obj} is archived. It is in the Archive (your name → Archive), to restore.')
+    return redirect(back or LISTS.get(kind, 'web:archive'))
+
+
+@login_required
+@require_POST
+def forget_effect(request, pk):
+    """What an archiving took from a thing, not said on it any more (nor drawn faded): back to its page."""
+    from .models import ArchivedEffect
+    from .things import thing
+    effect = get_object_or_404(ArchivedEffect, pk=pk)
+    effect.delete()
+    try:
+        return redirect(thing(effect.kind, effect.object_id).get_absolute_url())
+    except Http404:
+        return redirect('web:archive')
+
+
+@login_required
+def archived(request):
+    """What is archived, newest first: each restored (anyone), or deleted for good (administrators only)."""
+    from .archive import delete_for_good, restore
+    from .models import Archived
+    from .shortcuts import errors
+    if request.method == 'POST':
+        entry = get_object_or_404(Archived, pk=request.POST.get('entry') or 0)
+        if request.POST.get('action') == 'delete':
+            if not request.user.is_superuser:
+                raise Http404
+            delete_for_good(entry)
+            messages.success(request, f'{entry} is deleted for good.')
+            return redirect('web:archive')
+        try:
+            back = restore(entry)
+        except ValidationError as exc:
+            errors(request, exc)
+            return redirect('web:archive')
+        messages.success(request, f'{entry} is restored.')
+        url = getattr(back, 'get_absolute_url', None)
+        return redirect(url() if url else 'web:archive')
+    return render(request, 'web/archive.html', {'entries': Archived.objects.select_related('archived_by')[:500]})
