@@ -411,3 +411,66 @@ def archived(request):
         url = getattr(back, 'get_absolute_url', None)
         return redirect(url() if url else 'web:archive')
     return render(request, 'web/archive.html', {'entries': Archived.objects.select_related('archived_by')[:500]})
+
+
+@login_required
+@require_POST
+def report(request):
+    """The header's 💬 popup sent (by fetch): a bug, something for the administrators, or an improvement, with the page
+    it came from. Every administrator hears of it."""
+    import json
+
+    from django.http import JsonResponse
+
+    from .models import Report
+    from .notify import notify
+    text = request.POST.get('text', '').strip()
+    if not text:
+        return JsonResponse({'error': 'Write what happened, or what you would like.'}, status=400)
+    kind = request.POST.get('kind', '')
+    try:
+        about = json.loads(request.POST.get('about') or '{}')
+    except ValueError:
+        about = {}
+    about = about if isinstance(about, dict) else {}
+    about['agent'] = request.META.get('HTTP_USER_AGENT', '')[:300]
+    page = request.POST.get('page', '')[:500]
+    item = Report.objects.create(kind=kind if kind in Report.Kind.values else Report.Kind.BUG, text=text[:5000], page=page,
+                                 title=request.POST.get('title', '').strip()[:300], about=about, created_by=request.user)
+    who = request.user.get_full_name() or request.user.username
+    admins = get_user_model().objects.filter(is_superuser=True, is_active=True).exclude(pk=request.user.pk)
+    notify(admins, f'{item.icon} {item.get_kind_display()} from {who}{" on " + item.title if item.title else ""}: {text[:200]}',
+           reverse('web:reports') + f'#report-{item.pk}')
+    return JsonResponse({'ok': True, 'id': item.pk})
+
+
+@login_required
+def reports(request):
+    """What has been sent with 💬 (administrators): open first; each marked done (with a word back to its sender)."""
+    from .models import Report
+    from .notify import notify
+    if not request.user.is_superuser:
+        raise Http404
+    if request.method == 'POST':
+        item = get_object_or_404(Report, pk=request.POST.get('id'))
+        if request.POST.get('action') == 'reopen':
+            item.done, item.done_by = False, None
+            item.save(update_fields=['done', 'done_by'])
+            messages.success(request, f'{item} is open again.')
+        else:
+            item.done, item.done_by, item.answer = True, request.user, request.POST.get('answer', '').strip()
+            item.save(update_fields=['done', 'done_by', 'answer'])
+            if item.created_by_id and item.created_by_id != request.user.pk:
+                notify([item.created_by], f'{item.icon} Your {item.get_kind_display().lower()} report is done'
+                       + (f': {item.answer[:200]}' if item.answer else f' ({item.text[:80]})'), item.page)
+            messages.success(request, f'{item} is done.')
+        return redirect(reverse('web:reports') + ('?all=1' if request.GET.get('all') else ''))
+    shown = Report.objects.select_related('created_by', 'done_by')
+    if not request.GET.get('all'):
+        shown = shown.filter(done=False)
+    kind = request.GET.get('kind', '')
+    if kind in Report.Kind.values:
+        shown = shown.filter(kind=kind)
+    return render(request, 'web/reports.html', {'reports': shown[:300], 'kinds': Report.Kind.choices, 'kind': kind,
+                                                'all': bool(request.GET.get('all')),
+                                                'open_count': Report.objects.filter(done=False).count()})

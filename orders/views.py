@@ -123,6 +123,13 @@ def _where(line):
 @login_required
 def order(request, pk):
     item = get_object_or_404(Order.objects.select_related('vendor', 'created_by', 'ask'), pk=pk)
+    if request.GET.get('json'):   # the order as an Osmia data file (the Import page takes it in, here or in another Osmia)
+        import json
+        from django.http import HttpResponse
+        from web.export import order_file
+        response = HttpResponse(json.dumps(order_file(item), indent=2, ensure_ascii=False), content_type='application/json')
+        response['Content-Disposition'] = f'attachment; filename="{item.number}.json"'
+        return response
     form = OrderForm(request.POST or None, instance=item)
     if request.method == 'POST' and form.is_valid():
         form.save()

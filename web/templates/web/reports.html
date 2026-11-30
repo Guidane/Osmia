@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Reports · Osmia{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Reports</h1><span class="muted">sent with 💬 from any page · {{ open_count }} open</span><span class="spacer"></span>
+  <a class="btn small{% if not kind %} primary{% endif %}" href="?{% if all %}all=1{% endif %}">All kinds</a>
+  {% for value, label in kinds %}<a class="btn small{% if kind == value %} primary{% endif %}" href="?kind={{ value }}{% if all %}&amp;all=1{% endif %}">{{ label }}</a>{% endfor %}
+  {% if all %}<a class="btn small" href="?{% if kind %}kind={{ kind }}{% endif %}">Open only</a>{% else %}<a class="btn small" href="?all=1{% if kind %}&amp;kind={{ kind }}{% endif %}">Done too</a>{% endif %}
+</div>
+<section class="card flush">
+  <table class="list report-list">
+    <tr><th></th><th>What</th><th>Page</th><th>From</th><th></th></tr>
+    {% for r in reports %}<tr id="report-{{ r.pk }}" class="{% if r.done %}done{% endif %}">
+      <td title="{{ r.get_kind_display }}">{{ r.icon }}</td>
+      <td><b>{{ r.get_kind_display }}</b> <span class="muted small">#{{ r.pk }}</span>
+        <div class="report-text">{{ r.text }}</div>
+        {% if r.done %}<div class="small muted">Done{% if r.done_by %} by {{ r.done_by }}{% endif %}{% if r.answer %}: {{ r.answer }}{% endif %}</div>{% endif %}
+        <details class="small"><summary class="muted">Page details</summary><pre>{% for k, v in r.about.items %}{{ k }}: {{ v }}
+{% endfor %}</pre></details></td>
+      <td class="small">{% if r.page %}<a href="{{ r.page }}">{{ r.title|default:r.page }}</a><div class="muted">{{ r.page }}</div>{% endif %}</td>
+      <td class="small nowrap">{{ r.created_by|default:"—" }}<div class="muted">{{ r.created_at|date:"j M Y H:i" }}</div></td>
+      <td class="nowrap"><form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}">
+        {% if r.done %}<button class="btn small" name="action" value="reopen">Open again</button>
+        {% else %}<input name="answer" placeholder="A word back (optional)" aria-label="A word back to the sender" maxlength="500">
+          <button class="btn small primary" name="action" value="done">✓ Done</button>{% endif %}</form></td>
+    </tr>{% empty %}<tr><td colspan="5" class="empty small">{% if all %}Nothing sent yet.{% else %}Nothing open.{% endif %}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

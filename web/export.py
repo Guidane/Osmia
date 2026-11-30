@@ -46,11 +46,11 @@ def _code_or_name(thing):
     return (thing.code or thing.name) if thing else None
 
 
-def vendors():
+def vendors(only=None):
     from inventory.models import Vendor
     return [_entry(name=v.name, code=v.code, website=v.website, email=v.email, phone=v.phone, address=v.address,
                    account_number=v.account_number, notes=v.notes, **({'active': False} if not v.active else {}))
-            for v in Vendor.objects.order_by('name')]
+            for v in (only if only is not None else Vendor.objects.order_by('name'))]
 
 
 def locations():
@@ -58,9 +58,9 @@ def locations():
     return [_entry(path=place.path, description=place.description, notes=place.notes) for place, _ in Location.ordered()]
 
 
-def categories():
+def categories(only=None):
     from inventory.models import Category
-    return [{'path': c.path} for c, _ in Category.ordered()]
+    return [{'path': c.path} for c in only] if only is not None else [{'path': c.path} for c, _ in Category.ordered()]
 
 
 def departments():
@@ -74,10 +74,10 @@ def connector_families():
     return {'branches': found['branches'], 'families': found['families']}
 
 
-def item_definitions():
+def item_definitions(only=None):
     from inventory.models import ItemDefinition
     out = []
-    for d in ItemDefinition.objects.select_related('category', 'vendor').order_by('number'):
+    for d in (only if only is not None else ItemDefinition.objects.select_related('category', 'vendor').order_by('number')):
         out.append(_entry(number=d.number, kind=d.kind if d.kind != ItemDefinition.Kind.PHYSICAL else None, description=d.description,
                           category=d.category.path if d.category else None, manufacturer=d.manufacturer, mpn=d.mpn,
                           datasheet=d.datasheet, unit=d.unit, vendor=d.vendor.name if d.vendor else None, vendor_number=d.vendor_number,
@@ -169,11 +169,11 @@ def assets():
     return out
 
 
-def orders():
+def orders(only=None):
     from orders.models import Order
     out = []
-    for o in (Order.objects.exclude(kind=Order.Kind.REQUEST).select_related('vendor', 'budget', 'in_project')   # (requests: asked,
-              .prefetch_related('lines__definition').order_by('number')):                                    # not ordered)
+    for o in (only if only is not None else Order.objects.exclude(kind=Order.Kind.REQUEST)   # (requests: asked, not ordered)
+              .select_related('vendor', 'budget', 'in_project').prefetch_related('lines__definition').order_by('number')):
         lines = [_entry(item=line.definition.number if line.definition else None, quantity=line.quantity, price=line.price,
                         received=line.received or None) for line in o.lines.all()]
         out.append(_entry(number=o.number, vendor=o.vendor.name if o.vendor else None, status=o.status,
@@ -194,3 +194,34 @@ def data_file(sections):
         if section in sections:
             out[section] = makers[section]()
     return out
+
+
+def order_file(order):
+    """One order as an Osmia data file (its page's ⬇ JSON), with what it names so another Osmia takes it in: its vendor,
+    the item definitions of its lines (their categories and vendors), its budget and project (and what they are part of;
+    only their names, amounts and dates: the people, setups and departments of another Osmia may not be there)."""
+    definitions = sorted({line.definition for line in order.lines.select_related('definition__category', 'definition__vendor')
+                          if line.definition}, key=lambda d: d.number)
+    shops = {v.pk: v for v in [order.vendor] + [d.vendor for d in definitions] if v}
+    kinds = {}
+    for d in definitions:
+        c = d.category
+        while c:   # (a category with what it is under, top first)
+            kinds[c.pk] = c
+            c = c.parent
+    out = {'kind': KIND, 'version': 1}
+    if shops:
+        out['vendors'] = vendors(sorted(shops.values(), key=lambda v: v.name))
+    if kinds:
+        out['categories'] = categories(sorted(kinds.values(), key=lambda c: c.path))
+    if definitions:
+        out['item_definitions'] = item_definitions(definitions)
+    chain = lambda thing: (chain(thing.parent) if thing.parent_id else []) + [thing] if thing else []
+    if order.in_project_id:
+        out['projects'] = [_entry(name=p.name, code=p.code, part_of=_code_or_name(p.parent), status=p.status, description=p.description)
+                           for p in chain(order.in_project)]
+    if order.budget_id:
+        out['budgets'] = [_entry(number=b.number, name=b.name, part_of=(b.parent.number or b.parent.name) if b.parent else None,
+                                 amount=b.amount, starts_on=b.starts_on, ends_on=b.ends_on) for b in chain(order.budget)]
+    out['orders'] = orders([order])
+    return {k: out[k] for k in ['kind', 'version'] + [s for s in ORDER if s in out]}

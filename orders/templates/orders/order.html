@@ -8,6 +8,7 @@
   <span class="badge{% if order.status == 'received' %} ok{% elif order.overdue or order.status == 'cancelled' %} failed{% endif %}">{% if order.overdue %}Late{% else %}{{ order.get_status_display }}{% endif %}</span>
   <span class="muted">{% if order.vendor %}<a href="{{ order.vendor.get_absolute_url }}">{{ order.vendor }}</a>{% else %}no vendor yet{% endif %}{% if order.budget %} · <a href="{{ order.budget.get_absolute_url }}">{{ order.budget }}</a>{% endif %}{% if order.ordered_on %} · ordered {{ order.ordered_on }}{% endif %}{% if order.expected_on and order.status != 'received' %} · expected {{ order.expected_on }}{% endif %}{% if order.received_on %} · received {{ order.received_on }}{% endif %}</span>
   <span class="spacer"></span>
+  <a class="btn" href="?json=1" title="The order as an Osmia data file, with its vendor and item definitions (⬆ Import takes it in)">⬇ JSON</a>
   {% if order.status == 'draft' or order.status == 'ordered' %}<form method="post" action="{% url 'orders:cancel' order.pk %}" data-confirm="Cancel {{ order.number }}?">{% csrf_token %}<button class="btn ghost">Cancel order</button></form>{% endif %}
 </div>
 

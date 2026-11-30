@@ -9,6 +9,12 @@
   {% block head %}{% endblock %}
   <meta name="osmia-leave-to" content="{% block leave_to %}{% endblock %}">
   <script>
+  /* What goes wrong on the page (the last few), sent with a 💬 report. */
+  window.OSMIA_ERRORS = [];
+  window.addEventListener('error', function (e) { OSMIA_ERRORS.push((e.message || 'error') + (e.filename ? ' at ' + e.filename.split('/').pop() + ':' + e.lineno : '')); OSMIA_ERRORS.splice(0, OSMIA_ERRORS.length - 5); });
+  window.addEventListener('unhandledrejection', function (e) { OSMIA_ERRORS.push('promise: ' + String(e.reason && e.reason.message || e.reason)); OSMIA_ERRORS.splice(0, OSMIA_ERRORS.length - 5); });
+  </script>
+  <script>
   /* Back and Forward always show the page as it is now, and never land in an editing screen: a screen that names
      the page it belongs to (its leave_to block) gives way to that page. */
   (function () {
@@ -45,6 +51,7 @@
   <a class="brand" href="{% url 'web:home' %}">Osmia</a>
   <form class="topsearch" method="get" action="{% url 'inventory:definitions' %}"><input type="search" name="q" placeholder="Find an item definition…" aria-label="Find an item definition" value="{{ request.GET.q|default:'' }}"></form>
   <div class="spacer"></div>
+  <button type="button" class="icon-link report-open" data-report-open title="Report a bug, tell the administrators something, or suggest an improvement" aria-label="Report or suggest">💬</button>
   <a class="icon-link" href="{% url 'web:notifications' %}" title="Notifications">🔔{% if unread_notifications %}<span class="count">{{ unread_notifications }}</span>{% endif %}</a>
   <details class="menu">
     <summary title="{{ user.get_full_name|default:user.username }}">{{ user.get_full_name|default:user.username }} ▾</summary>
@@ -57,6 +64,7 @@
       {% if user.is_superuser %}<div class="sep"></div><div class="label">Administrator</div>
         <a href="{% url 'accounts:users' %}">Users</a>
         <a href="{% url 'web:demo' %}">Demo data</a>
+        <a href="{% url 'web:reports' %}">Reports{% if open_reports %} <span class="badge">{{ open_reports }}</span>{% endif %}</a>
         <a href="{% url 'web:export' %}">Export</a>
         <a href="{% url 'web:transfer' %}">Export / import</a>
         <a href="{% url 'web:update' %}">Update Osmia</a>
@@ -67,6 +75,20 @@
     </div>
   </details>
 </header>
+<dialog class="report-dialog" data-report aria-label="Report or suggest">
+  <form method="post" action="{% url 'web:report' %}" data-report-form>
+    <div class="report-head"><h3>Report or suggest</h3><span class="spacer"></span><button type="button" class="btn small ghost" data-report-close title="Close">✕</button></div>
+    <div class="report-kinds" role="radiogroup" aria-label="What it is">
+      <label><input type="radio" name="kind" value="bug" checked><span>🐞 Bug</span></label>
+      <label><input type="radio" name="kind" value="notice"><span>📣 For the administrators</span></label>
+      <label><input type="radio" name="kind" value="idea"><span>💡 Improvement</span></label>
+    </div>
+    <textarea name="text" rows="6" required data-report-text aria-label="What happened" placeholder="What happened, and what you did just before it."></textarea>
+    <p class="small muted report-with">Sent with it: this page (<span data-report-page></span>), your browser and screen size{% if user.is_authenticated %}, and your name{% endif %}.</p>
+    <p class="small report-said" data-report-said hidden></p>
+    <div class="report-actions"><button class="btn primary" data-report-send>Send</button><button type="button" class="btn" data-report-close>Cancel</button></div>
+  </form>
+</dialog>
 <div class="shell">
   <div class="main">
     {% if messages %}<div class="flashes">{% for message in messages %}<div class="flash {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}
@@ -82,6 +104,7 @@
 <script src="{% fresh 'web/colours.js' %}"></script>
 <script src="{% fresh 'web/files.js' %}"></script>
 <script src="{% fresh 'web/tree.js' %}"></script>
+<script src="{% fresh 'web/report.js' %}"></script>
 <script>
   function osmiaTheme() {
     const root = document.documentElement, dark = matchMedia('(prefers-color-scheme: dark)').matches;

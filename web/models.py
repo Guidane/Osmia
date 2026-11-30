@@ -237,3 +237,34 @@ class ArchivedEffect(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['kind', 'object_id'])]
+
+
+class Report(models.Model):
+    """What someone sends from any page with the header's 💬: a bug, something to tell the administrators, or an
+    improvement. The page it was sent from comes with it by itself (``page``, ``title``, and ``about``: the browser,
+    the screen, what the page last went wrong with); the administrators hear of it, and its sender when it is done."""
+    class Kind(models.TextChoices):
+        BUG = 'bug', 'Bug'
+        NOTICE = 'notice', 'For the administrators'
+        IDEA = 'idea', 'Improvement'
+
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.BUG)
+    text = models.TextField('what happened')
+    page = models.CharField(max_length=500, blank=True)
+    title = models.CharField(max_length=300, blank=True)
+    about = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='reports')
+    created_at = models.DateTimeField(default=timezone.now)
+    done = models.BooleanField(default=False)
+    done_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    answer = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['done', '-created_at', '-id']
+
+    def __str__(self):
+        return f'{self.get_kind_display()} #{self.pk}'
+
+    @property
+    def icon(self):
+        return {'bug': '🐞', 'notice': '📣', 'idea': '💡'}.get(self.kind, '💬')
