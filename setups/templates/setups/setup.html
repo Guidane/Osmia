@@ -164,6 +164,13 @@
     <section class="card diagram-pick" data-diagram-pick hidden>   {# a harness or device clicked in the diagram: its details #}
       <div class="diagram-pick-head"><button type="button" class="btn small ghost" data-close title="Close">✕</button></div>
       <div data-diagram-pick-body></div>
+      <form method="post" action="{% url 'setups:change' setup.pk %}" class="diagram-pick-actions" data-pick-actions>{% csrf_token %}   {# Edit: what is picked taken away #}
+        <input type="hidden" name="key">
+        <button class="btn small" name="action" value="remove" data-take-out>✕ Take it out of this setup</button>
+        <button type="submit" class="btn small ghost" data-archive-harness formaction="" hidden title="The harness itself archived (with its wires): to restore from the Archive">🗄 Archive the harness</button>
+        <input type="hidden" name="next" value="{{ setup.get_absolute_url }}">
+        <p class="small muted">Or press Delete.</p>
+      </form>
     </section>
     {% include "web/_notes.html" with notes=setup.notes owner=setup %}{% side setup %}
   </aside>
@@ -176,7 +183,8 @@
     url: "{% url 'setups:change' setup.pk %}", csrf: window.OSMIA_CSRF,
     zoom: document.querySelectorAll('[data-zoom]'), modes: document.querySelector('[data-diagram-modes]'), adder: document.getElementById('add-device'),
       addOpen: document.querySelector('[data-add-device]'), modeKey: 'osmia-diagram-mode', pinout: document.getElementById('pinout'),
-    connect: document.getElementById('connect'), card: document.querySelector('[data-diagram-pick]') });
+    connect: document.getElementById('connect'), card: document.querySelector('[data-diagram-pick]'),
+      archiveUrl: "{% url 'web:archive_thing' 'harness' 0 %}" });
 </script>
 <script src="{% fresh 'web/sections.js' %}"></script>
 {% endblock %}

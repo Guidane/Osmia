@@ -460,6 +460,7 @@
     });
     function mode(edit) {   // View | Edit, as on a harness's pinout; kept while the page is made again (a harness made, a device added)
       editing = edit;
+      if (card) card.classList.toggle('editing', edit);   // (its ✕: taken out, in Edit only)
       if (opts.modes) opts.modes.querySelectorAll('[data-mode]').forEach(function (o) { o.classList.toggle('on', o.dataset.mode === (edit ? 'edit' : 'view')); });
       svg.classList.toggle('editing', editing);
       try { sessionStorage.setItem(opts.modeKey || 'osmia-diagram-mode', edit ? 'edit' : 'view'); } catch (e) { /* private window */ }
@@ -513,6 +514,35 @@
       window.dispatchEvent(new Event('resize'));
     }
     if (card) card.querySelector('[data-close]').addEventListener('click', closeCard);
+    var acts = card && card.querySelector('[data-pick-actions]');
+    if (card) card.classList.toggle('editing', editing);   // (Edit kept from before: its ✕ shown)
+    function actions(id) {   // the card's ✕ (Edit): the device or harness picked taken out of the setup; a harness archived
+      if (!acts) return;
+      acts.hidden = !id;
+      if (!id) return;
+      var key = id.slice(4), h = id.indexOf('har-') === 0 ? harness(key) : null, d = h ? null : byKey[key];
+      acts.querySelector('[name=key]').value = key;
+      var name = h ? h.number : d ? d.label : '';
+      acts.querySelector('[data-take-out]').dataset.confirm = h
+        ? 'Take ' + name + ' out of this setup? (The harness itself stays, unplugged.)'
+        : 'Take ' + name + ' out of this setup? Harnesses plugged into it are unplugged there.';
+      var arch = acts.querySelector('[data-archive-harness]');
+      arch.hidden = !h;
+      if (h) {
+        arch.setAttribute('formaction', opts.archiveUrl.replace('/0/', '/' + h.id + '/'));
+        arch.dataset.confirm = 'Archive ' + name + ' (with its wires)? It is kept in the Archive, to restore.';
+      }
+    }
+    document.addEventListener('keydown', function (e) {   // Delete (Edit): the device or harness picked taken out
+      if (!editing || !card || card.hidden || !acts || acts.hidden || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      e.preventDefault();
+      var b = acts.querySelector('[data-take-out]');
+      if (confirm(b.dataset.confirm)) {
+        b.removeAttribute('data-confirm');
+        b.click();
+      }
+    });
     function pick(id) {
       var row = document.getElementById(id);
       if (!row) return;
@@ -521,6 +551,7 @@
         var mine = ++asked, was = card.hidden;
         card.dataset.showing = id;
         lit(id);
+        actions(id);
         fetch(row.dataset.briefUrl, { headers: { 'X-Requested-With': 'fetch' } }).then(function (r) { return r.text(); }).then(function (html) {
           if (mine !== asked) return;
           card.querySelector('[data-diagram-pick-body]').innerHTML = html;
@@ -532,6 +563,7 @@
       }
       if (card && /^req-/.test(id)) {   // a request: its row's details (and its Done / Cancel) in the card, no brief to fetch
         if (card.dataset.showing === id) { closeCard(); return; }
+        actions(null);
         var hidden = card.hidden, brief = document.createElement('div'), head = document.createElement('div'), h = document.createElement('h3');
         asked += 1;
         card.dataset.showing = id;

@@ -114,7 +114,7 @@ def _diagram(setup, rows, found):
         elif row['kind'] == 'harness' and row['harness_id'] in harnesses:
             h = harnesses[row['harness_id']]
             said = bad.get(key, []) + [text for _, text in h.problems()]
-            out['harnesses'].append({'key': key, 'number': h.number, 'name': h.name, 'url': h.get_absolute_url(),
+            out['harnesses'].append({'key': key, 'id': h.pk, 'number': h.number, 'name': h.name, 'url': h.get_absolute_url(),
                                      'bad': bool(said), 'said': said, 'handles': row['handles'],
                                      'ends': [{'id': str(e.pk), 'designator': e.designator, 'device': contents.spot(row['ends'].get(str(e.pk)))[0],
                                                'connector': contents.spot(row['ends'].get(str(e.pk)))[1]} for e in h.ends.all()]})
@@ -182,6 +182,8 @@ def setup(request, pk):
     item = get_object_or_404(Setup.objects.select_related('in_project'), pk=pk)
     rows = contents.rows(item)
     found = contents.problems(item, rows)
+    from harnesses.models import Wire
+    said = [message for _, thing, message in contents.problems_of(item, rows) if not isinstance(thing, Wire)]   # (not which pin is wrong)
     placed_devices = [(key, r) for key, r in rows.items() if r['kind'] == 'device']
     device_names = {d.pk: d for d in Device.objects.filter(pk__in=[r['device_id'] for _, r in placed_devices])}
     harness_rows, plugged_into = [], {}
@@ -203,7 +205,7 @@ def setup(request, pk):
     counts = dict(Device.objects.filter(pk__in=device_names).annotate(n=Count('connectors')).values_list('pk', 'n'))
     siblings = Setup.objects.filter(in_project=item.in_project).exclude(pk=item.pk) if item.in_project_id else Setup.objects.none()
     return render(request, 'setups/setup.html', {
-        'setup': item, 'siblings': siblings, 'problems': [text for _, text in found], 'diagram': _diagram(item, rows, found),
+        'setup': item, 'siblings': siblings, 'problems': said, 'diagram': _diagram(item, rows, found),
         'placed_devices': [(key, r, device_names.get(r['device_id'])) for key, r in placed_devices],
         'device_rows': [(key, r, device_names.get(r['device_id']), counts.get(r['device_id'], 0), plugged_into.get(key, []))
                         for key, r in placed_devices if r['device_id'] in device_names],

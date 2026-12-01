@@ -78,3 +78,8 @@ dialog.add-device form { display: flex; flex-direction: column; height: 100%; }
 .diagram .grip { fill: transparent; stroke: var(--muted, #6b7280); stroke-width: 1.5; display: none; cursor: nwse-resize; }
 .diagram.editing .grip { display: inline; }
 .diagram .grip:hover { stroke: var(--brand); }
+/* the picked device's or harness's ✕ in its card: in Edit only */
+.diagram-pick-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.diagram-pick-actions p { margin: 0; width: 100%; }
+.diagram-pick:not(.editing) .diagram-pick-actions { display: none; }
+.diagram-pick-actions[hidden], .diagram-pick-actions [hidden] { display: none; }

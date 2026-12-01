@@ -249,7 +249,11 @@ class ProblemMarkTests(SetupBase):
         from harnesses.models import Wire
         wrong = Wire.objects.create(harness=self.harness, from_end=self.p1, from_pin='1', to_end=self.p2, to_pin='9')   # board J1 has no pin 9
         drawing = self.client.get(self.harness.get_absolute_url()).context['drawing']
-        self.assertIn('has no pin 9', ' '.join(drawing['problems']['wires'][str(wrong.pk)]))
+        self.assertNotIn(str(wrong.pk), drawing['problems']['wires'])                   # which device pin is wrong: not said here
+        self.assertNotContains(self.client.get(self.harness.get_absolute_url()), 'has no pin 9')
+        self.assertFalse([m for m in self.client.get(self.setup.get_absolute_url()).context['problems'] if 'has no pin' in m])   # nor in its setup's "To look at"
+        pill = next(h for h in self.client.get(self.setup.get_absolute_url()).context['diagram']['harnesses'] if h['key'] == self.loom)
+        self.assertTrue(any('has no pin 9' in s for s in pill['said']))                 # its pill in the diagram says it
         contents.place(self.setup, self.loom, ends={str(self.p1.pk): [self.ctrl, self.j1.pk]})   # P2 unplugged
         drawing = self.client.get(self.harness.get_absolute_url()).context['drawing']
         self.assertIn('P2 is not plugged in', ' '.join(drawing['problems']['ends'][str(self.p2.pk)]))

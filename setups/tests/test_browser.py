@@ -321,3 +321,37 @@ class GrowHarnessTests(BrowserTestCase):
         self.see(f'now has {before + 1} connectors')
         self.assertEqual(Harness.objects.get(pk=loom.pk).ends.count(), before + 1)
         self.assertEqual(base.harnesses.count(), 1)
+
+
+class DeleteInDiagramTests(BrowserTestCase):
+    def test_a_device_and_a_harness_taken_out_and_a_harness_archived(self):
+        from harnesses.models import Harness
+        call_command('demo', stdout=open('nul', 'w'))
+        two = Setup.objects.get(name='Two load boards')
+        page = self.go(two.get_absolute_url())
+        page.locator('#diagram .pill', has_text='Load board link').click()
+        card = page.locator('[data-diagram-pick]')
+        expect(card.locator('[data-take-out]')).to_be_hidden()                        # only in Edit
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        expect(card.locator('[data-take-out]')).to_be_visible()
+        expect(card.locator('[data-archive-harness]')).to_be_visible()
+        link = Harness.objects.get(name='Load board link')
+        with page.expect_navigation():
+            card.locator('[data-take-out]').click()                                    # (confirmed)
+        self.assertFalse(any(r['harness_id'] == link.pk for r in contents.rows(two).values()))
+        self.assertTrue(Harness.objects.filter(pk=link.pk).exists())                   # the harness itself kept
+        expect(page.locator('[data-diagram-modes] .on')).to_have_text('Edit')
+        before = len(contents.rows(two))
+        board = next(k for k, r in contents.rows(two).items() if r['label'] == 'Load board 2')
+        page.locator(f'#diagram .device[data-key="{board}"] .box').click()
+        expect(card).to_contain_text('LOAD-200')
+        expect(card.locator('[data-archive-harness]')).to_be_hidden()                  # (a device: taken out only)
+        with page.expect_navigation():
+            page.keyboard.press('Delete')                                              # (confirmed)
+        self.assertEqual(len(contents.rows(two)), before - 1)
+        other = next(r for r in contents.rows(two).values() if r['kind'] == 'harness')
+        page.locator(f'#diagram .pill', has_text=Harness.objects.get(pk=other['harness_id']).number).click()
+        with page.expect_navigation():
+            card.locator('[data-archive-harness]').click()                             # the harness itself archived
+        self.assertFalse(Harness.objects.filter(pk=other['harness_id']).exists())
+        self.see('is archived')

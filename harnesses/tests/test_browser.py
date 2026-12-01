@@ -245,16 +245,21 @@ class SignalColourPopupTests(BrowserTestCase):
 
 
 class ProblemOutlineTests(BrowserTestCase):
-    def test_a_wire_on_a_pin_the_device_has_not_outlined_red_on_the_harness_and_its_pill(self):
+    def test_a_harness_problem_outlined_on_its_wire_and_a_wrong_pin_on_its_pill(self):
         from django.core.management import call_command
         from harnesses.models import Harness, Wire
         call_command('demo', stdout=open('nul', 'w'))
         h = Harness.objects.get(number='H-0001')
         p1, p2 = h.ends.all()[:2]
-        wrong = Wire.objects.create(harness=h, from_end=p1, from_pin='4', to_end=p2, to_pin='4', signal='X')
+        first = h.wires.first()
+        twice = Wire.objects.create(harness=h, from_end=first.from_end, from_pin=first.from_pin, to_end=first.to_end, to_pin=first.to_pin)
         page = self.go(h.get_absolute_url())
-        bad = page.locator(f'.pd-wire.pd-bad[data-wire="{wrong.pk}"]').first
+        bad = page.locator(f'.pd-wire.pd-bad[data-wire="{twice.pk}"]').first                # the harness's own: on its wire
         expect(bad).to_be_attached()
-        expect(bad.locator('title')).to_contain_text('has no pin 4')
+        expect(bad.locator('title')).to_contain_text('times')
+        twice.delete()
+        Wire.objects.create(harness=h, from_end=p1, from_pin='4', to_end=p2, to_pin='4', signal='X')
+        page = self.go(h.get_absolute_url())
+        expect(page.locator('.pd-wire.pd-bad')).to_have_count(0)                             # a device pin wrong: not on the harness
         page = self.go(h.setup.get_absolute_url())
-        expect(page.locator('#diagram .pill.bad')).to_contain_text('⚠ H-0001')
+        expect(page.locator('#diagram .pill.bad')).to_contain_text('⚠ H-0001')               # its pill in the setup says it

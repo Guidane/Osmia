@@ -793,7 +793,7 @@ dialog.signal-colours .actions .spacer { flex: 1; }
 dialog.signal-colours td input[name=signal] { width: 140px; }
 
 /* What is wrong with a harness, outlined red: its wires (round the wire), its connectors (their box), its row in the list */
-.pinout-drawing .pd-wire.pd-bad .pd-wire-edge { stroke: var(--danger); stroke-width: 8; opacity: .85; }
+.pinout-drawing .pd-wire.pd-bad .pd-wire-edge { stroke: var(--danger); stroke-width: 11; opacity: .35; stroke-dasharray: 5 4; }
 .pinout-drawing .pd-name-box.pd-bad { stroke: var(--danger); stroke-width: 3; }
 .browser-list tr.bad-row td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
 .browser-list tr.bad-row { outline: 2px solid var(--danger); outline-offset: -2px; }

@@ -91,14 +91,15 @@ class Harness(models.Model):
         return found
 
     def all_problems(self):
-        """Its own ``problems`` and those its setup finds with it (plugged in where it can't be, a pin the device hasn't,
-        a signal not the device pin's): [(wire or end or None, message)]."""
+        """Its own ``problems`` and those its setup finds with how it is plugged in (not plugged in, two in one
+        connector): [(wire or end or None, message)]. Which device pin is wrong for a wire is not said here (the setup's
+        diagram marks its harness)."""
         found = self.problems()
         if self.setup_id:
             from setups.contents import problems_of
             from setups.models import Placement
             mine = set(Placement.objects.filter(setup_id=self.setup_id, harness=self).values_list('key', flat=True))
-            found += [(thing, message) for key, thing, message in problems_of(self.setup) if key in mine]
+            found += [(thing, message) for key, thing, message in problems_of(self.setup) if key in mine and not isinstance(thing, Wire)]
         return found
 
     def leads(self):
