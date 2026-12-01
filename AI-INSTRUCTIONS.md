@@ -66,7 +66,7 @@ Screenshots of an older Osmia may use older names. Use the names of this file.
 - **A detail pane or page**: the fields of one record (number, description, category, vendor, price, ...).
 - **A harness pinout drawing**: connectors left and right (their designator and family on top, "P1 · D-sub 9 / socket"),
   each wire a row from a contact number on one side to one on the other, in its colour, with tags: its gauge ("22
-  AWG"), its purpose ("CAN H"), its length ("450 mm"). Wires that cross each other near the ends are a twisted set; an
+  AWG"), its purpose ("CAN_H"), its length ("450 mm"). Wires that cross each other near the ends are a twisted set; an
   ellipse round wires is a shield (a shielded set); a dashed grey line under them is the set's shield wire. A
   dashed rounded box with a name tag on top ("Channel 1") is a group. A pointed box "Splice 1" is a splice: several
   wires on one contact (give each of those wires from the same contact). "2 wires · J1, J2" says where a splice's
@@ -165,7 +165,7 @@ A setup is a set of devices and the harnesses between them (a test bench, a rack
 ### devices
 
 Each as in "The Osmia device file" below (without `kind` and `version`). A device number Osmia has already: kept as it
-is.
+is. No number: Osmia gives it the next free one (D-0001, …); `name` is all a device needs.
 
 ### harnesses
 
@@ -297,21 +297,22 @@ device's page gives a file of this kind to compare with.
   "connectors": [
     {"designator": "J1", "name": "Bus in", "family": "D-sub 9 / socket", "side": "left",
      "pins": [
-       {"number": "1", "signal": "+24 V"},
-       {"number": "6", "signal": "0 V"},
-       {"number": "2", "signal": "CAN H", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
-       {"number": "7", "signal": "CAN L", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
-       {"number": "5", "signal": "Shield", "description": "to the case"}
+       {"number": "1", "signal": "+24V"},
+       {"number": "6", "signal": "0V"},
+       {"number": "2", "signal": "CAN_H", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
+       {"number": "7", "signal": "CAN_L", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
+       {"number": "5", "signal": "SHIELD", "description": "to the case"}
      ]}
   ]
 }
 ```
 
-Only `number` and `name` are needed; everything else may be left out.
+Only `name` is needed; everything else may be left out.
 
 ### The device
 
-- `number`: its device number, unique in Osmia (at most 100 characters). A file with a number Osmia has already is
+- `number`: its device number, unique in Osmia (at most 100 characters). Left out: Osmia gives it the next free one
+  (D-0001, D-0002, …). A file with a number Osmia has already is
   refused.
 - `name`: what it is called.
 - `origin`: `in_house` (designed and made here) or `external` (bought). Left out: `in_house`.
@@ -333,7 +334,9 @@ Only `number` and `name` are needed; everything else may be left out.
 ### pins
 
 - `number`: the contact number as printed on the connector ("1", "A", "12"). Unique on the connector.
-- `signal`: what it carries ("+24 V", "0 V", "CAN H").
+- `signal`: what it carries. Use Osmia's signal names, as its signal popup lists them: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET` (the same in
+  devices and harnesses, so a harness's wire matches the device pin it plugs into, and Signal colours apply). Only a
+  signal none of these is (a channel of a product's own: "CH1", "Sensor 3") is written as its datasheet names it.
 - `set`: a short name (at most 20 characters) shared by pins whose wires go together: a twisted pair, a shielded pair.
 - `set_type`: how a set's wires go together: one of `Straight`, `Twisted`, `Shielded twisted`, `Shielded`. The same for every pin of a set.
 - `group`: a name tag over several sets (at most 40 characters): "Channel 1".
@@ -356,9 +359,9 @@ A harness for Osmia as one JSON file (UTF-8). Osmia takes it in on the harness l
     {"designator": "P2", "family": "D-sub 9 / pin", "side": "right"}
   ],
   "wires": [
-    {"from": "P1", "from_pin": "1", "to": "P2", "to_pin": "1", "signal": "+24 V", "colour": "red",
+    {"from": "P1", "from_pin": "1", "to": "P2", "to_pin": "1", "signal": "+24V", "colour": "red",
      "gauge": "22 AWG", "length": 450, "group": "Power", "set": "PWR", "set_type": "Twisted"},
-    {"from": "P1", "from_pin": "5", "to": "P2", "to_pin": "5", "signal": "Shield", "colour": "grey",
+    {"from": "P1", "from_pin": "5", "to": "P2", "to_pin": "5", "signal": "SHIELD", "colour": "grey",
      "set": "DATA", "set_type": "Shield"}
   ],
   "groups": [{"name": "Power", "length": 450, "bundled": 200}],
@@ -384,7 +387,8 @@ One entry per wire, from a contact of a connector to a contact of a connector.
 
 - `from`, `to`: the connectors' designators. The same one on both: a loopback.
 - `from_pin`, `to_pin`: the contact numbers as printed on the connector ("1", "A", "12").
-- `signal`: what the wire carries ("+24 V", "0 V", "CAN H"). `to_signal`: a loopback's signal at its other end.
+- `signal`: what the wire carries, in Osmia's signal names as for a device's pins: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET` (a signal none of
+  these is: as its drawing names it). `to_signal`: a loopback's signal at its other end.
 - `colour`: one of `black`, `brown`, `red`, `orange`, `yellow`, `green`, `blue`, `violet`, `grey`, `white`, `pink`, `turquoise`, `green/yellow`; or a base colour with one or two stripes round it, as `white/red` or `white/blue/red`.
   Left out, a wire with a `signal` takes that signal's colour from Osmia's Signal colours (set on the Harnesses page:
   PWR: red, GND: black, TX+: white, TX-: blue, RX+: white, RX-: blue, to begin with), matched without minding case or spaces; a connector's wire lead keeps its lead's colour.

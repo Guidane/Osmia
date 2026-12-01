@@ -211,7 +211,7 @@ class DeviceTransferTests(DeviceBase):
                      {'number': 'N-1', 'name': 'x', 'connectors': [{'designator': 'J1', 'pins': [{'number': '1'}, {'number': '1'}]}]},
                      {'number': 'N-2', 'name': 'x', 'connectors': [{'designator': 'J1', 'pins': [
                          {'number': '1', 'set': 'A', 'set_type': 'Twisted'}, {'number': '2', 'set': 'A', 'set_type': 'Shielded'}]}]},
-                     {'name': 'no number'}, ['not', 'a', 'device']):
+                     {'number': 'N-3'}, ['not', 'a', 'device']):
             self.client.post(reverse('devices:import'), {'file': self.file(data)})
         self.assertEqual(Device.objects.count(), before)
         self.assertContains(self.client.get(reverse('devices:format')), 'set_type')
@@ -266,3 +266,34 @@ class DuplicateConnectorTests(DeviceBase):
         self.client.post(url)
         self.assertTrue(Connector.objects.filter(device=self.controller, designator='J3').exists())   # the next free one
         self.assertEqual(self.client.get(url).status_code, 405)                                       # (only sent)
+
+
+class PinSignalTests(DeviceBase):
+    """A pin's signal picked from the same signals as a harness's wires (▾ on the Pins page), and the device and harness
+    formats (and the AI instructions) telling a file to use them."""
+    def test_the_pins_page_has_the_signal_tree(self):
+        page = self.client.get(reverse('devices:pins', args=[self.controller.pk, self.j1.pk]))
+        self.assertContains(page, 'data-signal-pick')
+        self.assertContains(page, 'id="signal-tree"')
+        self.assertContains(page, 'CAN_H')
+
+    def test_the_formats_say_to_use_osmias_signal_names(self):
+        for url in (reverse('devices:format'), reverse('harnesses:format'), reverse('web:ai_instructions')):
+            text = self.client.get(url).content.decode()
+            self.assertIn("Osmia's signal names", text, url)
+            self.assertIn('CAN: `CAN_H`, `CAN_L`', text, url)
+            self.assertNotIn('SIGNAL_NAMES_HERE', text, url)
+
+
+class OptionalNumberTests(DeviceBase):
+    """A device needs just its name: without a number it is given the next free one (D-0001, …), made here or imported."""
+    def test_made_without_a_number(self):
+        from devices.transfer import import_device
+        self.client.post(reverse('devices:new'), {'name': 'Bench supply', 'origin': 'in_house', 'colour': '#2563eb'})
+        made = Device.objects.get(name='Bench supply')
+        self.assertEqual(made.number, 'D-0001')
+        imported, _ = import_device({'kind': 'osmia device', 'name': 'Scope'})
+        self.assertEqual(imported.number, 'D-0002')
+        Device.objects.create(number='d-0007', name='By hand')
+        self.assertEqual(Device.objects.create(name='Next').number, 'D-0008')          # after the highest
+        self.assertIn('Only `name` is needed', self.client.get(reverse('devices:format')).content.decode())

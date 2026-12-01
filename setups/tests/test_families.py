@@ -83,6 +83,7 @@ class FamilyTests(SetupBase):
         self.assertIn(self.family, [p for p, _, _, _ in definitions])
 
     def test_a_harness_made_between_connectors_gets_its_definitions(self):
+        contents.place(self.setup, self.loom, ends={})   # (the loom unplugged: these two connectors free for a new one)
         self.client.post(reverse('setups:change', args=[self.setup.pk]), {
             'action': 'connect', 'name': 'Made', 'a': self.ctrl, 'a_connector': self.j1.pk,
             'b': self.load, 'b_connector': self.board_j1.pk, 'a_definition': 'D-sub 9 plug', 'b_definition': 'dsub-9-alt'})

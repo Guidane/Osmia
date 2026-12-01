@@ -123,54 +123,8 @@
         .then(function (d) { state.data = d; state.changed = true; state.from = null; state.drain = null; render(); if (onData) onData(d); });
     }
 
-    function purposePicker(current, onPick) {
-      var dialog = document.querySelector('dialog.purpose-finder');
-      if (!dialog) {
-        dialog = html('dialog', { class: 'finder purpose-finder', 'aria-label': 'Purpose' }, document.body);
-        dialog.innerHTML = '<div class="finder-head"><h3>Purpose</h3><input type="search" data-purpose-q aria-label="Purpose" autocomplete="off">' +
-          '<button type="button" class="btn small primary" data-purpose-use>Use</button><button type="button" class="btn small" data-purpose-clear>Clear</button>' +
-          '<span class="spacer"></span><button type="button" class="btn small ghost" data-purpose-close title="Close">✕</button></div>' +
-          '<div class="finder-body"><nav class="finder-tree" data-purpose-tree aria-label="Kinds"></nav><div class="purpose-list" data-purpose-list></div></div>';
-        dialog.querySelector('[data-purpose-close]').addEventListener('click', function () { dialog.close(); });
-      }
-      var q = dialog.querySelector('[data-purpose-q]'), nav = dialog.querySelector('[data-purpose-tree]'), list = dialog.querySelector('[data-purpose-list]');
-      var nodes = state.data.purposes || [], node = null;
-      function done(value) { dialog.close(); onPick(value); }
-      function show() {
-        var find = q.value.trim().toLowerCase();
-        list.innerHTML = '';
-        var groups = node ? node.groups : [].concat.apply([], nodes.filter(function (n) { return n.depth === 0; }).map(function (n) { return n.groups; }));
-        groups.forEach(function (g) {
-          var items = g[1].filter(function (v) { return !find || v.toLowerCase().indexOf(find) !== -1; });
-          if (!items.length) return;
-          var h = html('h5', {}, list);
-          h.textContent = g[0];
-          var row = html('div', { class: 'purpose-items' }, list);
-          items.forEach(function (v) {
-            var b = html('button', { type: 'button', class: 'btn small' + (v === current ? ' primary' : ''), 'data-purpose': v }, row);
-            b.textContent = v;
-            b.addEventListener('click', function () { done(v); });
-          });
-        });
-        nav.querySelectorAll('button').forEach(function (b, i) { b.classList.toggle('on', i === 0 ? !node : nodes[i - 1] === node); });
-      }
-      nav.innerHTML = '';
-      [{ name: 'All', depth: -1 }].concat(nodes).forEach(function (n, i) {
-        var b = html('button', { type: 'button' }, nav);
-        b.textContent = n.name;
-        b.style.paddingLeft = (1.5 + n.depth) + 'em';
-        b.addEventListener('click', function () { node = i === 0 ? null : n; show(); });
-      });
-      q.value = current || '';
-      q.oninput = show;
-      q.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); done(q.value.trim()); } };
-      dialog.querySelector('[data-purpose-use]').onclick = function () { done(q.value.trim()); };
-      dialog.querySelector('[data-purpose-clear]').onclick = function () { done(''); };
-      q.value = '';
-      show();
-      q.value = current || '';
-      dialog.showModal();
-      q.select();
+    function purposePicker(current, onPick) {   // the signal popup (purposes.js), the same as a device's pins
+      Purposes.pick(state.data.purposes || [], current, onPick);
     }
 
     function barePicker(title, current, onPick) {   // a shielded set on one side: how much is out of the shield there
@@ -1374,6 +1328,23 @@
         root.dispatchEvent(new CustomEvent('pinout-picked', { bubbles: true, detail: {
           wires: wires, splices: splices || [], data: data, spliced: Object.keys(splicedAt), leadAt: leadAt } }));
       }
+      (function () {   // what is wrong: its wires and connectors outlined red, what is wrong said on them
+        var bad = data.problems || {};
+        Object.keys(bad.wires || {}).forEach(function (id) {
+          svg.querySelectorAll('.pd-wire[data-wire="' + id + '"]').forEach(function (g) {
+            g.classList.add('pd-bad');
+            el('title', {}, g).textContent = bad.wires[id].join('\n');
+          });
+        });
+        Object.keys(bad.ends || {}).forEach(function (id) {
+          var e = data.ends.find(function (x) { return String(x.id) === id; });
+          if (!e) return;
+          svg.querySelectorAll('.pd-name-box[data-connector="' + e.designator + '"]').forEach(function (box) {
+            box.classList.add('pd-bad');
+            el('title', {}, box).textContent = bad.ends[id].join('\n');
+          });
+        });
+      })();
       var picked = state.picked;
       state.picked = null;
       svg.classList.remove('picking');

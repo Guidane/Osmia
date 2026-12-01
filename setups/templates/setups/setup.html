@@ -27,6 +27,7 @@
     <div data-panel="diagram" data-wide="notes">
     <div class="card flush diagram-card">
       <div class="card-head"><h3>Diagram</h3><span class="spacer"></span>
+        <button type="button" class="btn small" data-add-device title="Put a device into this setup (one of those on the Devices page)">＋ Device</button>
         <span class="segmented" data-diagram-modes><button type="button" class="btn small on" data-mode="view">View</button><button type="button" class="btn small" data-mode="edit">Edit</button></span>
         <span class="zoom"><button type="button" class="btn small" data-zoom="out" title="Zoom out">−</button><button type="button" class="btn small" data-zoom="in" title="Zoom in">＋</button><button type="button" class="btn small" data-zoom="fit" title="Show all">Fit</button></span></div>
       <svg id="diagram" class="diagram" role="img" aria-label="Devices and the harnesses between them"></svg>
@@ -40,13 +41,31 @@
       <table class="list"><thead><tr><th>Pin</th><th>Signal</th><th>Set</th><th>Set type</th><th>Description</th></tr></thead><tbody></tbody></table>
       <p class="empty small" data-none>No pins yet.</p>
     </dialog>
+    <dialog class="finder add-device" id="add-device" aria-label="Add a device">
+      <form method="post" action="{% url 'setups:change' setup.pk %}">{% csrf_token %}
+        <input type="hidden" name="action" value="add_device"><input type="hidden" name="device"><input type="hidden" name="x"><input type="hidden" name="y">
+        <div class="finder-head"><h3>Add a device</h3><input type="search" data-device-q placeholder="Number, name…" aria-label="Find a device" autocomplete="off">
+          <input type="text" name="label" placeholder="Name in the setup (optional)" maxlength="100" aria-label="Name in the setup">
+          <span class="spacer"></span><button type="button" class="btn small ghost" data-close title="Close">✕</button></div>
+        <div class="finder-body add-device-list">
+          <table class="list">
+            <tr><th>Device</th><th>Name</th><th class="num">Connectors</th><th class="num">In this setup</th></tr>
+            {% for d, n_connectors, here in device_choices %}<tr data-pick-device="{{ d.pk }}" data-find="{{ d.number|lower }} {{ d.name|lower }}" tabindex="0">
+              <td><span class="dot" style="background:{{ d.colour }}"></span> <b>{{ d.number }}</b></td><td>{{ d.name }}</td>
+              <td class="num">{{ n_connectors }}</td><td class="num">{% if here %}{{ here }}{% endif %}</td></tr>
+            {% empty %}<tr><td colspan="4" class="empty small">No devices yet: make them on the <a href="{% url 'devices:list' %}">Devices</a> page.</td></tr>{% endfor %}
+          </table>
+        </div>
+      </form>
+    </dialog>
     <dialog class="pinout" id="connect" aria-label="New harness">
       <form method="post" action="{% url 'setups:change' setup.pk %}">{% csrf_token %}
         <input type="hidden" name="action" value="connect">
         <input type="hidden" name="a"><input type="hidden" name="a_connector"><input type="hidden" name="b"><input type="hidden" name="b_connector">
         <div class="finder-head"><h3>New harness</h3><input type="text" name="name" required maxlength="200" aria-label="Name" class="grow">
           <button type="button" class="btn small ghost" data-close title="Close">✕</button></div>
-        <div class="plug-form pad"><label><span data-a></span> <input type="text" name="a_definition" list="connect-definitions" placeholder="Item definition or family" autocomplete="off"></label>
+        <p class="small pad grows-note" data-grows hidden></p>
+        <div class="plug-form pad"><label><span data-a></span> <input type="text" name="a_definition" list="connect-definitions" placeholder="Item definition or family" autocomplete="off" title="What P1 is: at first what mates with the device's connector (its other gender)"></label>
           <label><span data-b></span> <input type="text" name="b_definition" list="connect-definitions" placeholder="Item definition or family" autocomplete="off"></label>
           <datalist id="connect-definitions">{% for number, what in definition_choices %}<option value="{{ number }}">{{ what }}</option>{% endfor %}</datalist></div>
         <table class="list"><thead><tr><th><input type="checkbox" data-all-wires checked aria-label="All wires"></th><th>P1</th><th>P2</th><th>Signal</th><th>Set</th></tr></thead><tbody></tbody></table>
@@ -57,48 +76,47 @@
 
     <div data-panel="devices" hidden>
       <section class="card flush">
-        <div class="card-head"><h3>Devices</h3></div>
-        <table class="list">
-          {% for key, row, device in placed_devices %}<tr id="dev-{{ key }}" class="placed" data-brief-url="{{ device|brief_url }}">
-            <td><b>{{ row.label|default:device.number }}</b> <span class="muted small"><a href="{{ device.get_absolute_url }}">{{ device }}</a></span>
-              <details class="inline-edit"><summary class="small">Change</summary>
+        <div class="card-head"><h3>Devices</h3><span class="muted small">added in the diagram (＋ Device, in Edit)</span></div>
+        <div style="overflow-x:auto"><table class="list setup-table">
+          <tr><th>In this setup</th><th>Device</th><th>Name</th><th class="num">Connectors</th><th>Harnesses plugged in</th><th></th></tr>
+          {% for key, row, device, n_connectors, plugged in device_rows %}<tr id="dev-{{ key }}" class="placed" data-brief-url="{{ device|brief_url }}">
+            <td><b>{{ row.label|default:device.number }}</b></td>
+            <td><span class="dot" style="background:{{ device.colour }}"></span> <a href="{{ device.get_absolute_url }}">{{ device.number }}</a></td>
+            <td>{{ device.name }}</td><td class="num">{{ n_connectors }}</td>
+            <td class="small">{% for h in plugged %}<a href="{{ h.get_absolute_url }}">{{ h.number }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">—</span>{% endfor %}</td>
+            <td class="nowrap"><details class="inline-edit menu-inline"><summary class="btn small ghost" title="Rename, swap or take it away">⋯</summary>
+              <div class="pop">
                 <form method="post" action="{% url 'setups:change' setup.pk %}" class="inline-form">{% csrf_token %}
                   <input type="hidden" name="key" value="{{ key }}">
                   <input name="label" value="{{ row.label }}" aria-label="Name in the setup" maxlength="100"><button class="btn small" name="action" value="rename">Rename</button></form>
                 <form method="post" action="{% url 'setups:change' setup.pk %}" class="inline-form">{% csrf_token %}
                   <input type="hidden" name="key" value="{{ key }}">
                   <select name="device" aria-label="Swap for">{% for d in devices %}<option value="{{ d.pk }}"{% if d.pk == row.device_id %} selected{% endif %}>{{ d }}</option>{% endfor %}</select>
-                  <button class="btn small" name="action" value="swap">Swap</button></form></details></td>
-            <td><form method="post" action="{% url 'setups:change' setup.pk %}">{% csrf_token %}
-              <input type="hidden" name="key" value="{{ key }}"><button class="btn small ghost" name="action" value="remove" title="Take it away">✕</button></form></td>
-          </tr>{% empty %}<tr><td class="empty small">None.</td></tr>{% endfor %}
-        </table>
-        <form method="post" action="{% url 'setups:change' setup.pk %}" class="inline-form pad">{% csrf_token %}
-          <select name="device" aria-label="Device" required><option value="">Device…</option>{% for d in devices %}<option value="{{ d.pk }}">{{ d }}</option>{% endfor %}</select>
-          <input name="label" placeholder="Name (optional)" aria-label="Name in the setup" maxlength="100">
-          <button class="btn" name="action" value="add_device">＋ Add</button></form>
+                  <button class="btn small" name="action" value="swap">Swap</button></form>
+                <form method="post" action="{% url 'setups:change' setup.pk %}" data-confirm="Take {{ row.label|default:device.number }} out of this setup?">{% csrf_token %}
+                  <input type="hidden" name="key" value="{{ key }}"><button class="btn small ghost" name="action" value="remove">✕ Take it out of the setup</button></form>
+              </div></details></td>
+          </tr>{% empty %}<tr><td colspan="6" class="empty small">None yet: add them in the diagram (＋ Device).</td></tr>{% endfor %}
+        </table></div>
       </section>
     </div>
 
     <div data-panel="harnesses" hidden>
       <section class="card flush">
-        <div class="card-head"><h3>Harnesses</h3><a class="btn small" href="{% url 'harnesses:new' %}?setup={{ setup.pk }}">＋ New harness</a></div>
-        <table class="list">
+        <div class="card-head"><h3>Harnesses</h3><span class="muted small">made and plugged in from the diagram</span><span class="spacer"></span>
+          {% if harness_rows %}<a class="btn small" href="{% url 'setups:bom' setup.pk %}" title="What all its harnesses are made of, together (CSV)">⬇ BOM</a>
+          <a class="btn small" href="{% url 'setups:wire_diagrams' setup.pk %}" target="_blank" rel="noopener" title="Each harness's pinout, wire list and bill of materials, as one PDF">⬇ Wire diagrams</a>{% endif %}</div>
+        <div style="overflow-x:auto"><table class="list setup-table">
+          <tr><th>Harness</th><th>Name</th><th>Connectors</th><th class="num">Wires</th><th>Status</th><th>Version</th><th></th></tr>
           {% for key, harness, ends in harness_rows %}<tr id="har-{{ key }}" class="placed" data-brief-url="{% url 'harnesses:brief' harness.pk %}">
-            <td><a href="{{ harness.get_absolute_url }}"><b>{{ harness.number }}</b></a> <span class="muted small">{{ harness.name }}</span>
-              <form method="post" action="{% url 'setups:change' setup.pk %}" class="plug-form">{% csrf_token %}
-                <input type="hidden" name="key" value="{{ key }}">
-                {% for end, plugged in ends %}<label class="small">{{ end.designator }} →
-                  <select name="end_{{ end.pk }}" aria-label="{{ end.designator }} plugs into"><option value="">not plugged in</option>
-                    {% for value, label in sockets %}<option value="{{ value }}"{% if value == plugged %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>{% endfor %}
-                <button class="btn small" name="action" value="plug">Plug in</button></form></td>
-            <td><form method="post" action="{% url 'setups:change' setup.pk %}">{% csrf_token %}
-              <input type="hidden" name="key" value="{{ key }}"><button class="btn small ghost" name="action" value="remove" title="Take it away">✕</button></form></td>
-          </tr>{% empty %}<tr><td class="empty small">None.</td></tr>{% endfor %}
-        </table>
-        {% if harnesses %}<form method="post" action="{% url 'setups:change' setup.pk %}" class="inline-form pad">{% csrf_token %}
-          <select name="harness" aria-label="Harness" required><option value="">Harness…</option>{% for h in harnesses %}<option value="{{ h.pk }}">{{ h }}</option>{% endfor %}</select>
-          <button class="btn" name="action" value="add_harness">＋ Add</button></form>{% endif %}
+            <td><a href="{{ harness.get_absolute_url }}"><b>{{ harness.number }}</b></a></td><td>{{ harness.name }}</td>
+            <td class="small">{% for end, plugged in ends %}<div>{{ end.designator }} → {% if plugged %}{{ plugged }}{% else %}<span class="bad-mark">not plugged in</span>{% endif %}</div>{% endfor %}</td>
+            <td class="num">{{ harness.n_wires }}</td>
+            <td><span class="badge{% if harness.status == 'released' %} ok{% elif harness.status == 'obsolete' %} failed{% endif %}">{{ harness.get_status_display }}</span></td>
+            <td class="small">{% if harness.version %}v{{ harness.version }}{% else %}<span class="muted">not saved</span>{% endif %}</td>
+            <td class="nowrap"><a class="btn small ghost" href="{{ harness.get_absolute_url }}?pdf=1" target="_blank" rel="noopener" title="{{ harness.number }} as a PDF">⬇ PDF</a></td>
+          </tr>{% empty %}<tr><td colspan="7" class="empty small">None yet: drag from a connector to another in the diagram (Edit).</td></tr>{% endfor %}
+        </table></div>
       </section>
     </div>
 
@@ -156,7 +174,8 @@
 <script>
   Diagram.draw(document.getElementById('diagram'), JSON.parse(document.getElementById('diagram-data').textContent), {
     url: "{% url 'setups:change' setup.pk %}", csrf: window.OSMIA_CSRF,
-    zoom: document.querySelectorAll('[data-zoom]'), modes: document.querySelector('[data-diagram-modes]'), pinout: document.getElementById('pinout'),
+    zoom: document.querySelectorAll('[data-zoom]'), modes: document.querySelector('[data-diagram-modes]'), adder: document.getElementById('add-device'),
+      addOpen: document.querySelector('[data-add-device]'), modeKey: 'osmia-diagram-mode', pinout: document.getElementById('pinout'),
     connect: document.getElementById('connect'), card: document.querySelector('[data-diagram-pick]') });
 </script>
 <script src="{% fresh 'web/sections.js' %}"></script>

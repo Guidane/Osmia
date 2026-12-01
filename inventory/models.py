@@ -422,3 +422,36 @@ class Movement(models.Model):
 
     def __str__(self):
         return f'{self.get_kind_display()} {self.quantity} {self.definition}'
+
+
+def mating(found):
+    """What plugs into ``found`` (a connector's item definition, gender or family): the other gender of its family (a
+    socket for a pin, a pin for a socket; made when the family hasn't it), else its family; None when it has none."""
+    if found is None:
+        return None
+    branch = found if isinstance(found, Branch) else getattr(found, 'branch', None)
+    family = found if isinstance(found, Family) else getattr(found, 'family', None) or getattr(branch, 'family', None)
+    if family is None:
+        return None
+    if branch is None or branch.contacts not in ('pin', 'socket'):
+        return family
+    other = 'socket' if branch.contacts == 'pin' else 'pin'
+    return (family.branches.filter(contacts=other).first() or family.branches.filter(name__iexact=other).first()
+            or Branch.objects.create(family=family, name=other, contacts=other))
+
+
+
+def mating_name(found):
+    """The name of what plugs into ``found`` ("D-sub 9 / pin" for a "D-sub 9 / socket"; its family's name for one without
+    a gender), as the family popup and ``with_gender`` take it; '' when it has no family. Nothing is made."""
+    if found is None:
+        return ''
+    branch = found if isinstance(found, Branch) else getattr(found, 'branch', None)
+    family = found if isinstance(found, Family) else getattr(found, 'family', None) or getattr(branch, 'family', None)
+    if family is None:
+        return ''
+    if branch is None or branch.contacts not in ('pin', 'socket'):
+        return family.name
+    other = 'socket' if branch.contacts == 'pin' else 'pin'
+    named = next((b for b in family.branches.all() if b.contacts == other), None)
+    return f'{family.name} / {named.name if named else other}'

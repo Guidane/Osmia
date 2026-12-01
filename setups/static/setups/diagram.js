@@ -19,10 +19,15 @@
   }
   function text(parent, x, y, value, cls) { var t = el('text', { x: x, y: y, class: cls }, parent); t.textContent = value; return t; }
 
-  function size(d) {   // a box big enough for the squares on its sides
+  function least(d) {   // the smallest a box can be: room for the squares on its sides
     var n = { top: 0, right: 0, bottom: 0, left: 0 };
     (d.connectors || []).forEach(function (c) { n[c.side || c.auto || 'right'] += 1; });
-    return { w: Math.max(170, 30 + 56 * Math.max(n.top, n.bottom)), h: Math.max(64, 22 + 30 * Math.max(n.left, n.right)) };
+    return { w: Math.max(90, 30 + 56 * Math.max(n.top, n.bottom)), h: Math.max(44, 22 + 30 * Math.max(n.left, n.right)) };
+  }
+  function size(d) {   // its box: as sized by hand (never smaller than its squares need), else as they need
+    var m = least(d);
+    if (d.w || d.h) return { w: Math.max(m.w, d.w || 0), h: Math.max(m.h, d.h || 0) };
+    return { w: Math.max(170, m.w), h: Math.max(64, m.h) };
   }
 
   function spot(d, c) {   // where a connector's square sits: {x, y, nx, ny} (ny, nx: outwards)
@@ -111,6 +116,10 @@
         d.box = el('rect', { rx: 8, class: 'box' }, g);
         d.bar = el('rect', { height: 6, rx: 3, fill: d.colour }, g);
         d.name_ = text(g, 0, 0, d.label, 'label');
+        if (!d.ghost) {   // its corner: dragged to size the box (Edit); a double click: as its connectors need
+          d.grip = el('path', { class: 'grip', 'data-grip': d.key }, g);
+          el('title', {}, d.grip).textContent = 'Drag to size it; double-click: as its connectors need';
+        }
       });
       harnesses();
       if (!zoomed) fit(); else show();
@@ -122,6 +131,9 @@
         var s = size(d);
         d.box.setAttribute('width', s.w); d.box.setAttribute('height', s.h); d.bar.setAttribute('width', s.w);
         d.name_.setAttribute('x', s.w / 2); d.name_.setAttribute('y', s.h / 2 + 5);
+        if (d.grip) d.grip.setAttribute('d', 'M' + (s.w - 14) + ',' + (s.h - 3) + ' L' + (s.w - 3) + ',' + (s.h - 14) +
+                                         ' M' + (s.w - 8) + ',' + (s.h - 3) + ' L' + (s.w - 3) + ',' + (s.h - 8) + ' M' + (s.w - 16) + ',' + (s.h - 16) +
+                                         ' h16 v16 h-16 z');
       });
       facing();
       var used = {};   // device key + connector: the class of the harness plugged into it
@@ -145,9 +157,9 @@
           if (p.c) used[p.d.key + ':' + p.c.id] = cls;
           else el('circle', { cx: p.x, cy: p.y, r: 4, class: 'port ' + cls }, lines);
         });
-        var label = h.number, w = 16 + label.length * 7.5;
+        var label = (h.bad ? '⚠ ' : '') + h.number, w = 16 + label.length * 7.5;
         var pill = el('g', { class: 'pill ' + cls, 'data-harness': h.ghost ? null : h.key }, pills);
-        el('title', {}, pill).textContent = h.ghost ? h.said : h.number + ' ' + h.name + (h.bad ? ' (see what to look at)' : '');
+        el('title', {}, pill).textContent = h.ghost ? h.said : h.number + ' ' + h.name + (h.bad ? '\n⚠ ' + (h.said || []).join('\n⚠ ') : '');
         el('rect', { x: c.x - w / 2, y: c.y - 11, width: w, height: 22, rx: 11 }, pill);
         text(pill, c.x, c.y + 4, label, 'pill-label');
       });
@@ -189,16 +201,43 @@
       return out;
     }
 
-    function connect(a, b) {   // the popup making a harness between the connectors a and b
+    function plugged(d, c) {   // the harness (and its end) plugged into a device's connector already, if one is
+      var out = null;
+      data.harnesses.forEach(function (h) {
+        if (h.ghost) return;
+        h.ends.forEach(function (e) { if (e.device === d.key && e.connector === c.id) out = { h: h, end: e }; });
+      });
+      return out;
+    }
+    function connect(a, b) {   // the popup making a harness between the connectors a and b; one with a harness already:
+      // that harness grows (a connector of its own at the other one; both with one: the two made one)
       var box = opts.connect;
       if (!box) return;
       var form = box.querySelector('form');
+      var pa = plugged(a.d, a.c), pb = plugged(b.d, b.c), grows = pa || pb;
       form.elements.a.value = a.d.key; form.elements.a_connector.value = a.c.id;
       form.elements.b.value = b.d.key; form.elements.b_connector.value = b.c.id;
       form.elements.name.value = (a.d.label + ' ' + a.c.designator + ' – ' + b.d.label + ' ' + b.c.designator).slice(0, 200);
-      box.querySelector('[data-a]').textContent = 'P1 · ' + a.d.label + ' ' + a.c.designator;
-      box.querySelector('[data-b]').textContent = 'P2 · ' + b.d.label + ' ' + b.c.designator;
-      form.elements.a_definition.value = ''; form.elements.b_definition.value = '';
+      form.elements.name.hidden = !!grows;
+      form.elements.name.required = !grows;
+      var said = box.querySelector('[data-grows]');
+      said.hidden = !grows;
+      if (grows) {
+        said.textContent = pa && pb && pa.h.key !== pb.h.key
+          ? pa.h.number + ' and ' + pb.h.number + ' become one harness (' + pa.h.number + '), with these wires between them'
+          : pa && pb ? 'Wires added to ' + pa.h.number
+          : 'Added to ' + grows.h.number + ': a connector of its own at ' + (pa ? b : a).d.label + ' ' + (pa ? b : a).c.designator;
+      }
+      box.querySelector('h3').textContent = grows ? 'Add to ' + grows.h.number : 'New harness';
+      function side(p, label, x) {   // its connector there: the harness's own already, or a new one
+        box.querySelector('[data-' + label + ']').textContent = (p ? p.h.number + ' ' + p.end.designator : (label === 'a' ? 'P1' : 'P2')) + ' · ' + x.d.label + ' ' + x.c.designator;
+        var input = form.elements[label + '_definition'];
+        input.value = p ? '' : x.c.mate || '';   // what mates with it (its other gender)
+        input.disabled = !!p;
+        input.placeholder = p ? 'its connector already' : 'Item definition or family';
+      }
+      side(pa, 'a', a);
+      side(pb, 'b', b);
       var body = box.querySelector('tbody'), wires = match(a.c, b.c);
       body.replaceChildren();
       wires.forEach(function (w) {
@@ -212,7 +251,7 @@
       box.querySelector('[data-none]').hidden = wires.length > 0;
       box.querySelector('[data-all-wires]').checked = true;
       box.showModal();
-      form.elements.name.select();
+      if (!grows) form.elements.name.select();
     }
 
     function pinout(d, c) {   // the connector's pins in the popup
@@ -267,7 +306,7 @@
                         headers: { 'X-CSRFToken': opts.csrf } });
     }
 
-    var drag = null, pan = null, grab = null, pull = null;
+    var drag = null, pan = null, grab = null, pull = null, resize = null, lastGrip = null;
 
     function square(sq) {
       var d = byKey[sq.getAttribute('data-device')], id = +sq.getAttribute('data-connector');
@@ -277,6 +316,13 @@
 
     svg.addEventListener('pointerdown', function (ev) {
       var t = ev.target, g = t.closest('.device'), pill = t.closest('.pill'), sq = t.closest('.sq'), dot = t.closest('.handle');
+      var grip = editing && t.closest('.grip');
+      if (grip) {   // a device's corner: its box sized
+        var sized = byKey[grip.getAttribute('data-grip')], s0 = size(sized);
+        resize = { d: sized, at: point(ev), w: s0.w, h: s0.h, moved: false };
+        svg.setPointerCapture(ev.pointerId);
+        return;
+      }
       if (t.closest('.ghost')) {   // archived: only to look at; the background still moves the view
         pan = { at: point(ev) };
         svg.classList.add('panning');
@@ -303,6 +349,15 @@
     });
     svg.addEventListener('pointermove', function (ev) {
       var p;
+      if (resize) {
+        p = point(ev);
+        var m = least(resize.d);
+        resize.d.w = Math.max(m.w, Math.round((resize.w + p.x - resize.at.x) / 10) * 10);
+        resize.d.h = Math.max(m.h, Math.round((resize.h + p.y - resize.at.y) / 10) * 10);
+        resize.moved = true;
+        harnesses();
+        return;
+      }
       if (pull) {
         p = point(ev);
         pull.h.handles[pull.end] = [Math.round(p.x), Math.round(p.y)];
@@ -347,6 +402,20 @@
       harnesses();
     });
     svg.addEventListener('pointerup', function (ev) {
+      if (resize) {
+        var r = resize, now = Date.now();
+        resize = null;
+        if (r.moved) { send({ action: 'resize', key: r.d.key, w: r.d.w, h: r.d.h }); return; }
+        if (lastGrip && lastGrip.d === r.d && now - lastGrip.at < 450) {   // clicked twice: as its connectors need
+          lastGrip = null;
+          r.d.w = r.d.h = 0;
+          harnesses();
+          send({ action: 'resize', key: r.d.key, w: 0, h: 0 });
+          return;
+        }
+        lastGrip = { d: r.d, at: now };
+        return;
+      }
       if (pull) {
         var h = pull.h, end = pull.end;
         if (!pull.moved && pull.was) delete h.handles[end];   // a click on a pinned one: let go
@@ -389,13 +458,40 @@
     if (opts.connect) opts.connect.querySelector('[data-all-wires]').addEventListener('change', function (ev) {
       opts.connect.querySelectorAll('[name=wire]').forEach(function (t) { t.checked = ev.target.checked; });
     });
-    if (opts.modes) opts.modes.querySelectorAll('[data-mode]').forEach(function (b) {   // View | Edit, as on a harness's pinout
-      b.addEventListener('click', function () {
-        editing = b.dataset.mode === 'edit';
-        opts.modes.querySelectorAll('[data-mode]').forEach(function (o) { o.classList.toggle('on', o === b); });
-        svg.classList.toggle('editing', editing);
-      });
+    function mode(edit) {   // View | Edit, as on a harness's pinout; kept while the page is made again (a harness made, a device added)
+      editing = edit;
+      if (opts.modes) opts.modes.querySelectorAll('[data-mode]').forEach(function (o) { o.classList.toggle('on', o.dataset.mode === (edit ? 'edit' : 'view')); });
+      svg.classList.toggle('editing', editing);
+      try { sessionStorage.setItem(opts.modeKey || 'osmia-diagram-mode', edit ? 'edit' : 'view'); } catch (e) { /* private window */ }
+    }
+    if (opts.modes) opts.modes.querySelectorAll('[data-mode]').forEach(function (b) {
+      b.addEventListener('click', function () { mode(b.dataset.mode === 'edit'); });
     });
+    try { if (sessionStorage.getItem(opts.modeKey || 'osmia-diagram-mode') === 'edit') mode(true); } catch (e) { /* private window */ }
+    if (opts.adder && opts.addOpen) {   // ＋ Device: one of the Devices page's, put where there is room (right of the others)
+      var adder = opts.adder, find = adder.querySelector('[data-device-q]');
+      opts.addOpen.addEventListener('click', function () {
+        var right = 40, top = 40;
+        data.devices.forEach(function (d, i) { var s = size(d); right = Math.max(right, d.x + s.w + 80); if (!i) top = d.y; });
+        adder.querySelector('[name=x]').value = data.devices.length ? right : 40;
+        adder.querySelector('[name=y]').value = data.devices.length ? top : 40;
+        find.value = '';
+        adder.querySelectorAll('[data-pick-device]').forEach(function (r) { r.hidden = false; });
+        mode(true);
+        adder.showModal();
+        find.focus();
+      });
+      find.addEventListener('input', function () {
+        var q = find.value.trim().toLowerCase();
+        adder.querySelectorAll('[data-pick-device]').forEach(function (r) { r.hidden = q && r.dataset.find.indexOf(q) === -1; });
+      });
+      adder.querySelector('[data-close]').addEventListener('click', function () { adder.close(); });
+      adder.querySelectorAll('[data-pick-device]').forEach(function (r) {
+        function go() { adder.querySelector('[name=device]').value = r.dataset.pickDevice; adder.querySelector('form').submit(); }
+        r.addEventListener('click', go);
+        r.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      });
+    }
     (opts.zoom || []).forEach(function (b) {
       b.addEventListener('click', function () {
         if (b.dataset.zoom === 'fit') fit(); else zoom(b.dataset.zoom === 'in' ? 1 / 1.25 : 1.25);

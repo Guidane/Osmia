@@ -71,7 +71,7 @@ Screenshots of an older Osmia may use older names. Use the names of this file.
 - **A detail pane or page**: the fields of one record (number, description, category, vendor, price, ...).
 - **A harness pinout drawing**: connectors left and right (their designator and family on top, "P1 · D-sub 9 / socket"),
   each wire a row from a contact number on one side to one on the other, in its colour, with tags: its gauge ("22
-  AWG"), its purpose ("CAN H"), its length ("450 mm"). Wires that cross each other near the ends are a twisted set; an
+  AWG"), its purpose ("CAN_H"), its length ("450 mm"). Wires that cross each other near the ends are a twisted set; an
   ellipse round wires is a shield (a shielded set); a dashed grey line under them is the set's shield wire. A
   dashed rounded box with a name tag on top ("Channel 1") is a group. A pointed box "Splice 1" is a splice: several
   wires on one contact (give each of those wires from the same contact). "2 wires · J1, J2" says where a splice's
@@ -172,7 +172,7 @@ A setup is a set of devices and the harnesses between them (a test bench, a rack
 ### devices
 
 Each as in "The Osmia device file" below (without `kind` and `version`). A device number Osmia has already: kept as it
-is.
+is. No number: Osmia gives it the next free one (D-0001, …); `name` is all a device needs.
 
 ### harnesses
 
@@ -269,7 +269,9 @@ def _formats(names=True):
     from devices.models import SET_TYPES as PIN_SET_TYPES
     device = devices.FORMAT.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in PIN_SET_TYPES))
     device = device.replace('SIDES_HERE', ', '.join(f'`{s}`' for s in devices.SIDES))
-    harness = harnesses.FORMAT.replace('COLOURS_HERE', ', '.join(f'`{c}`' for c in COLOURS))
+    device = device.replace('SIGNAL_NAMES_HERE', devices.signal_names())
+    harness = harnesses.FORMAT.replace('SIGNAL_NAMES_HERE', devices.signal_names())
+    harness = harness.replace('COLOURS_HERE', ', '.join(f'`{c}`' for c in COLOURS))
     harness = harness.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
     harness = harness.replace('KINDS_HERE', ', '.join(f'`{k}`' for k in HarnessMark.Kind.values))
     harness = harness.replace('SIGNAL_RULES_HERE', signal_colours_text() if names else 'PWR: red, GND: black, TX+: white, TX-: blue, RX+: white, RX-: blue, to begin with')

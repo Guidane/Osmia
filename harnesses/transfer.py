@@ -30,9 +30,9 @@ A harness for Osmia as one JSON file (UTF-8). Osmia takes it in on the harness l
     {"designator": "P2", "family": "D-sub 9 / pin", "side": "right"}
   ],
   "wires": [
-    {"from": "P1", "from_pin": "1", "to": "P2", "to_pin": "1", "signal": "+24 V", "colour": "red",
+    {"from": "P1", "from_pin": "1", "to": "P2", "to_pin": "1", "signal": "+24V", "colour": "red",
      "gauge": "22 AWG", "length": 450, "group": "Power", "set": "PWR", "set_type": "Twisted"},
-    {"from": "P1", "from_pin": "5", "to": "P2", "to_pin": "5", "signal": "Shield", "colour": "grey",
+    {"from": "P1", "from_pin": "5", "to": "P2", "to_pin": "5", "signal": "SHIELD", "colour": "grey",
      "set": "DATA", "set_type": "Shield"}
   ],
   "groups": [{"name": "Power", "length": 450, "bundled": 200}],
@@ -58,7 +58,8 @@ One entry per wire, from a contact of a connector to a contact of a connector.
 
 - `from`, `to`: the connectors' designators. The same one on both: a loopback.
 - `from_pin`, `to_pin`: the contact numbers as printed on the connector ("1", "A", "12").
-- `signal`: what the wire carries ("+24 V", "0 V", "CAN H"). `to_signal`: a loopback's signal at its other end.
+- `signal`: what the wire carries, in Osmia's signal names as for a device's pins: SIGNAL_NAMES_HERE (a signal none of
+  these is: as its drawing names it). `to_signal`: a loopback's signal at its other end.
 - `colour`: one of COLOURS_HERE; or a base colour with one or two stripes round it, as `white/red` or `white/blue/red`.
   Left out, a wire with a `signal` takes that signal's colour from Osmia's Signal colours (set on the Harnesses page:
   SIGNAL_RULES_HERE), matched without minding case or spaces; a connector's wire lead keeps its lead's colour.
@@ -133,6 +134,8 @@ def describe():
     text = text.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
     text = text.replace('KINDS_HERE', ', '.join(f'`{k}`' for k in HarnessMark.Kind.values))
     text = text.replace('SIGNAL_RULES_HERE', signal_colours_text())
+    from devices.transfer import signal_names
+    text = text.replace('SIGNAL_NAMES_HERE', signal_names())
     lines = ['', '## The connector families of this Osmia', '']
     for family in Family.objects.prefetch_related('branches').order_by('name'):
         genders = [b.name for b in family.branches.all()]

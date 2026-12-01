@@ -90,6 +90,17 @@ class Harness(models.Model):
                                    'spliced nor connected to another connector.'))
         return found
 
+    def all_problems(self):
+        """Its own ``problems`` and those its setup finds with it (plugged in where it can't be, a pin the device hasn't,
+        a signal not the device pin's): [(wire or end or None, message)]."""
+        found = self.problems()
+        if self.setup_id:
+            from setups.contents import problems_of
+            from setups.models import Placement
+            mine = set(Placement.objects.filter(setup_id=self.setup_id, harness=self).values_list('key', flat=True))
+            found += [(thing, message) for key, thing, message in problems_of(self.setup) if key in mine]
+        return found
+
     def leads(self):
         """Its ends' wire leads: {end id: {contact: colour}} (the ends that have them)."""
         return {e.pk: found for e in self.ends.select_related('definition__family', 'family', 'branch__family')

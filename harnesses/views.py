@@ -71,6 +71,15 @@ def harness_list(request):
         tree += [('setup', d, 1, counts.get(d.pk, 0)) for d in mine]
     tree += [('setup', d, 0, counts.get(d.pk, 0)) for d in setups if d.in_project_id is None]
     picked = Harness.objects.filter(pk=request.GET.get('harness') or 0).first()
+    found = list(found)
+    from setups.contents import problems_of, rows as placed
+    said = {}   # each harness: what is wrong with it (its own, and its setup's), its row outlined red
+    for one in {h.setup for h in found if h.setup_id}:
+        by_key = {k: r['harness_id'] for k, r in placed(one).items() if r['kind'] == 'harness'}
+        for key, _, message in problems_of(one):
+            said.setdefault(by_key.get(key), []).append(message)
+    for h in found:
+        h.said = said.get(h.pk, []) + [text for _, text in h.problems()]
     return render(request, 'harnesses/list.html', {
         'setups': setups, 'harnesses': found, 'setup': setup, 'work': work, 'tree': tree, 'q': q, 'status': status,
         'statuses': Harness.Status.choices, 'every': Harness.objects.count(), 'picked': picked,
@@ -114,7 +123,7 @@ def _brief(harness):
     """What the details beside the harness list show of ``harness``."""
     wires = harness.ordered_wires()
     return {'harness': harness, 'ends': harness.ends.select_related('definition', 'family', 'branch'),
-            'wires': wires, 'definitions': harness.parts_list(), 'problems': [text for _, text in harness.problems()]}
+            'wires': wires, 'definitions': harness.parts_list(), 'problems': [text for _, text in harness.all_problems()]}
 
 
 @login_required
@@ -154,12 +163,11 @@ def harness(request, pk):
         response['Content-Disposition'] = f'attachment; filename="{item.number} {_safe(item.name)}.json"'
         return response
     wires = item.ordered_wires()
-    found = item.problems()
+    found = item.all_problems()
     if request.GET.get('pdf'):   # on paper: the browser's print makes the PDF
         return render(request, 'harnesses/print.html', {
-            'harness': item, 'drawing': _drawing(item, wires), 'wire_rows': _wire_rows(wires), 'bom': _bom(item),
-            'wire_count': len(wires), 'problems': [text for _, text in found], 'changed': versions.changed(item),
-            'bad_wires': {thing.pk for thing, _ in found if isinstance(thing, Wire)}})
+            'sheets': [paper_sheet(item)], 'title': f'{item.number} {item.name}' + (f' v{item.version}' if item.version else ''),
+            'back': item.get_absolute_url(), 'back_name': item.number})
     from inventory import picker
     return render(request, 'harnesses/harness.html', {'drawing': _drawing(item, wires), 'family_picker': picker.dialog(),
         'harness': item, 'wire_rows': _wire_rows(wires), 'bom': _bom(item), 'wire_count': len(wires),
@@ -194,6 +202,29 @@ def _wire_rows(wires):
         out.append({'n': n, 'w': w, 'from': _contact(w.from_end, w.from_pin, w.signal),
                     'to': _contact(w.to_end, w.to_pin, w.to_signal or w.signal), 'also': also})
     return out
+
+
+def paper_sheet(item):
+    """One harness on paper (``print.html``): its drawing, wire list, bill of materials, what is wrong with it."""
+    wires = item.ordered_wires()
+    found = item.all_problems()
+    return {'harness': item, 'drawing': _drawing(item, wires), 'wire_rows': _wire_rows(wires), 'bom': _bom(item),
+            'wire_count': len(wires), 'problems': [text for _, text in found], 'changed': versions.changed(item),
+            'bad_wires': {thing.pk for thing, _ in found if isinstance(thing, Wire)}, 'data_id': f'pinout-data-{item.pk}'}
+
+
+def setup_bom(harnesses):
+    """The bill of materials of ``harnesses`` together (one of each): [(item definition or family, quantity, harness
+    numbers)], and what has no item definition yet ([(harness number, what)])."""
+    total, used, missing = {}, {}, []
+    for h in harnesses:
+        bom = _bom(h)
+        for row in bom['rows']:
+            total[row['what']] = total.get(row['what'], 0) + row['quantity']
+            used.setdefault(row['what'], []).append(h.number)
+        missing += [(h.number, m) for m in bom['missing']]
+    rows = sorted(total.items(), key=lambda kv: str(getattr(kv[0], 'number', kv[0])).lower())
+    return [(d, q, used[d]) for d, q in rows], missing
 
 
 def _bom(harness):
@@ -416,7 +447,15 @@ def _drawing(harness, wires):
                          'text': m.text, 'set': m.wire_set, 'what': m.used_name} for m in harness.marks.select_related('definition', 'family', 'branch')]}
     splices = [{'end': s.end_id, 'pin': s.pin, 'set': s.wire_set, 'type': s.set_type, 'group': s.wire_group,
                 'bare': qty(s.bare), 'splice_bare': qty(s.splice_bare), 'lead': s.lead} for s in harness.splices.all()]
+    bad = {'wires': {}, 'ends': {}, 'harness': []}   # what is wrong, each by the wire or connector it is about (outlined red)
+    for thing, message in harness.all_problems():
+        where = bad['wires'] if isinstance(thing, Wire) else bad['ends'] if isinstance(thing, HarnessEnd) else None
+        if where is None:
+            bad['harness'].append(message)
+        else:
+            where.setdefault(str(thing.pk), []).append(message)
     return {'colours': COLOURS, 'base_colours': BASE_COLOURS, 'set_types': PIN_SET_TYPES, 'purposes': purposes.tree(), 'ends': out, 'groups': lengths, 'bundle': bundle,
+            'problems': bad,
             'splices': splices, 'wires': [{'id': w.pk, 'from': w.from_end_id, 'from_pin': w.from_pin, 'to': w.to_end_id, 'to_pin': w.to_pin, 'signal': w.signal,
                                     'to_signal': w.to_signal, 'group': w.wire_group, 'set': w.wire_set, 'type': w.set_type, 'colour': w.colour, 'gauge': w.gauge, 'length': qty(w.length),
                                     'from_bare': qty(w.from_bare), 'to_bare': qty(w.to_bare), 'what': w.used_name} for w in wires]}

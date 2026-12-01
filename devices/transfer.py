@@ -9,6 +9,12 @@ from inventory.picker import with_gender
 
 from .models import COLOURS, SET_TYPES, Connector, Device, Pin
 
+def signal_names():
+    """Osmia's signal names, as the formats list them: by kind (Power: `PWR`, `VCC`, …; Ground: …)."""
+    from harnesses.purposes import flat
+    return '; '.join(f'{name}: ' + ', '.join(f'`{v}`' for v in labels) for name, labels in flat())
+
+
 KIND = 'osmia device'   # what a file of a device says it is
 SIDES = ('top', 'right', 'bottom', 'left')
 
@@ -32,21 +38,22 @@ device's page gives a file of this kind to compare with.
   "connectors": [
     {"designator": "J1", "name": "Bus in", "family": "D-sub 9 / socket", "side": "left",
      "pins": [
-       {"number": "1", "signal": "+24 V"},
-       {"number": "6", "signal": "0 V"},
-       {"number": "2", "signal": "CAN H", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
-       {"number": "7", "signal": "CAN L", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
-       {"number": "5", "signal": "Shield", "description": "to the case"}
+       {"number": "1", "signal": "+24V"},
+       {"number": "6", "signal": "0V"},
+       {"number": "2", "signal": "CAN_H", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
+       {"number": "7", "signal": "CAN_L", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
+       {"number": "5", "signal": "SHIELD", "description": "to the case"}
      ]}
   ]
 }
 ```
 
-Only `number` and `name` are needed; everything else may be left out.
+Only `name` is needed; everything else may be left out.
 
 ## The device
 
-- `number`: its device number, unique in Osmia (at most 100 characters). A file with a number Osmia has already is
+- `number`: its device number, unique in Osmia (at most 100 characters). Left out: Osmia gives it the next free one
+  (D-0001, D-0002, …). A file with a number Osmia has already is
   refused.
 - `name`: what it is called.
 - `origin`: `in_house` (designed and made here) or `external` (bought). Left out: `in_house`.
@@ -68,7 +75,9 @@ Only `number` and `name` are needed; everything else may be left out.
 ## pins
 
 - `number`: the contact number as printed on the connector ("1", "A", "12"). Unique on the connector.
-- `signal`: what it carries ("+24 V", "0 V", "CAN H").
+- `signal`: what it carries. Use Osmia's signal names, as its signal popup lists them: SIGNAL_NAMES_HERE (the same in
+  devices and harnesses, so a harness's wire matches the device pin it plugs into, and Signal colours apply). Only a
+  signal none of these is (a channel of a product's own: "CH1", "Sensor 3") is written as its datasheet names it.
 - `set`: a short name (at most 20 characters) shared by pins whose wires go together: a twisted pair, a shielded pair.
 - `set_type`: how a set's wires go together: one of SET_TYPES_HERE. The same for every pin of a set.
 - `group`: a name tag over several sets (at most 40 characters): "Channel 1".
@@ -80,6 +89,7 @@ def describe():
     """``FORMAT`` with this Osmia's set types, sides and connector families filled in."""
     text = FORMAT.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
     text = text.replace('SIDES_HERE', ', '.join(f'`{s}`' for s in SIDES))
+    text = text.replace('SIGNAL_NAMES_HERE', signal_names())
     lines = ['', '## The connector families of this Osmia', '']
     for family in Family.objects.prefetch_related('branches').order_by('name'):
         genders = [b.name for b in family.branches.all()]
@@ -116,9 +126,9 @@ def import_device(data):
     if not isinstance(data, dict) or data.get('kind') not in (None, KIND) or not isinstance(data.get('connectors', []), list):
         raise ValidationError('That is not a device file.')
     number, name = _text(data.get('number'), 100), _text(data.get('name'), 200)
-    if not number or not name:
-        raise ValidationError('A device file gives the device\'s "number" and "name".')
-    if Device.objects.filter(number__iexact=number).exists():
+    if not name:
+        raise ValidationError('A device file gives the device\'s "name".')
+    if number and Device.objects.filter(number__iexact=number).exists():
         raise ValidationError(f'There is already a device {number}.')
     unknown = {}
 

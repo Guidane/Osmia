@@ -327,7 +327,9 @@ def pins(request, pk, connector):
     from inventory.faces import contact_numbers
     numbered = contact_numbers(item.used) if not rows else []   # none yet (made without them): its family's contacts offered
     new = numbered + [''] * 5
+    from harnesses.purposes import tree as signal_tree
     return render(request, 'devices/pins.html', {'connector': item, 'pins': rows, 'new': new, 'offered': bool(numbered), 'set_types': SET_TYPES,
+                                                 'signals': signal_tree(),
                                                  'groups': sorted(set(Pin.objects.filter(connector__device=item.device).exclude(wire_group='')
                                                                       .values_list('wire_group', flat=True)), key=pin_order),
                                                  'sets': sorted({p.wire_set for p in rows if p.wire_set}, key=pin_order)})

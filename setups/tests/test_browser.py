@@ -115,6 +115,7 @@ class DiagramTests(BrowserTestCase):
         self.drag(start, other)                                                 # to a connector of another device
         expect(page.locator('#connect')).to_be_visible()
         expect(page.locator('#connect [name=name]')).not_to_have_value('')
+        expect(page.locator('#connect [name=a_definition]')).to_have_value(re.compile(r' / (pin|socket)$'))   # what mates with it
         page.click('#connect button.primary')
         expect(page.locator('#diagram .pill')).to_have_count(before + 1)
         self.assertEqual(base.harnesses.count(), 2)
@@ -242,3 +243,81 @@ class GhostTests(BrowserTestCase):
             page.screenshot(path=os.environ['GHOST_SHOT'], full_page=True)
         self.drag(page.locator(f'#diagram .device.ghost[data-key="{device.key}"]'), (120, 0))
         self.assertFalse(Placement.objects.filter(setup=setup, key=device.key).exists())   # (nothing to move)
+
+
+class AddDeviceTests(BrowserTestCase):
+    def test_a_device_added_from_the_diagram_and_edit_kept(self):
+        from devices.models import Device
+        call_command('demo', stdout=open('nul', 'w'))
+        base = Setup.objects.get(name='Base')
+        page = self.go(base.get_absolute_url())
+        expect(page.locator('[data-panel=devices] button[value=add_device]')).to_have_count(0)    # only from the diagram
+        before = page.locator('#diagram .device').count()
+        page.get_by_role('button', name='＋ Device').click()
+        box = page.locator('#add-device')
+        expect(box).to_be_visible()
+        expect(page.locator('[data-diagram-modes] .on')).to_have_text('Edit')            # adding: editing
+        box.locator('[data-device-q]').fill('psu')
+        expect(box.locator('tr[data-pick-device]:visible')).to_have_count(Device.objects.filter(number__icontains='psu').count())
+        box.locator('tr[data-pick-device]:visible').first.click()
+        page.wait_for_load_state('networkidle')
+        expect(page.locator('#diagram .device')).to_have_count(before + 1)
+        expect(page.locator('[data-diagram-modes] .on')).to_have_text('Edit')            # still, after the page is made again
+        added = [r for r in contents.rows(base).values() if r['kind'] == 'device'][-1]
+        others = [r for r in contents.rows(base).values() if r['kind'] == 'device'][:-1]
+        self.assertGreater(added['x'], max(r['x'] for r in others))                      # put right of the others
+        page.click('[data-diagram-modes] [data-mode=view]')
+        page = self.go(base.get_absolute_url())
+        expect(page.locator('[data-diagram-modes] .on')).to_have_text('View')
+
+
+class ResizeDeviceTests(BrowserTestCase):
+    def test_a_device_sized_by_its_corner_and_back(self):
+        call_command('demo', stdout=open('nul', 'w'))
+        base = Setup.objects.get(name='Base')
+        key = next(k for k, r in contents.rows(base).items() if r['kind'] == 'device')
+        page = self.go(base.get_absolute_url())
+        grip = page.locator(f'#diagram .grip[data-grip="{key}"]')
+        expect(grip).to_be_hidden()                                                      # only in Edit
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        box = page.locator(f'#diagram .device[data-key="{key}"] .box')
+        before = float(box.get_attribute('width'))
+        at = grip.bounding_box()
+        page.mouse.move(at['x'] + at['width'] / 2, at['y'] + at['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(at['x'] + 160, at['y'] + 90, steps=8)
+        with page.expect_response(lambda r: r.request.method == 'POST'):
+            page.mouse.up()
+        self.assertGreater(float(box.get_attribute('width')), before + 40)
+        row = contents.rows(base)[key]
+        self.assertGreater((row['w'], row['h']), (0, 0))                                 # kept in the setup
+        page = self.go(base.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        self.assertGreater(float(page.locator(f'#diagram .device[data-key="{key}"] .box').get_attribute('width')), before + 40)
+        with page.expect_response(lambda r: r.request.method == 'POST'):
+            page.locator(f'#diagram .grip[data-grip="{key}"]').dblclick()
+        self.assertEqual((contents.rows(base)[key]['w'], contents.rows(base)[key]['h']), (0, 0))   # as its connectors need
+
+
+class GrowHarnessTests(BrowserTestCase):
+    def test_dragged_from_a_connector_with_a_harness_it_grows(self):
+        from harnesses.models import Harness
+        call_command('demo', stdout=open('nul', 'w'))
+        base = Setup.objects.get(name='Base')
+        loom = base.harnesses.first()
+        before = loom.ends.count()
+        page = self.go(base.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        start = page.locator('#diagram .sq.on').first
+        other = page.locator(f'#diagram .sq:not(.on):not([data-device="{start.get_attribute("data-device")}"])').first
+        self.drag(start, other)
+        box = page.locator('#connect')
+        expect(box).to_be_visible()
+        expect(box.locator('h3')).to_have_text(f'Add to {loom.number}')
+        expect(box.locator('[data-grows]')).to_contain_text(f'Added to {loom.number}')
+        expect(box.locator('[name=name]')).to_be_hidden()
+        page.click('#connect button.primary')
+        page.wait_for_load_state('networkidle')
+        self.see(f'now has {before + 1} connectors')
+        self.assertEqual(Harness.objects.get(pk=loom.pk).ends.count(), before + 1)
+        self.assertEqual(base.harnesses.count(), 1)

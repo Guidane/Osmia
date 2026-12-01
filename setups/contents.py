@@ -8,7 +8,7 @@ from django.db import transaction
 
 from .models import Placement, Setup
 
-FIELDS = ('kind', 'device_id', 'label', 'x', 'y', 'harness_id', 'ends', 'handles')
+FIELDS = ('kind', 'device_id', 'label', 'x', 'y', 'w', 'h', 'harness_id', 'ends', 'handles')
 
 
 def spot(value):
@@ -81,9 +81,137 @@ def copy(setup, name, user=None):
 
 
 @transaction.atomic
+def occupant(setup, key, connector_id, now=None):
+    """What already plugs into the device ``key``'s connector in ``setup``: (its harness's key, the harness, its end), or
+    None."""
+    from harnesses.models import Harness, HarnessEnd
+    now = now if now is not None else rows(setup)
+    for row_key, row in now.items():
+        if row['kind'] != 'harness':
+            continue
+        for end_id, value in row['ends'].items():
+            if spot(value) == (key, connector_id):
+                end = HarnessEnd.objects.filter(pk=end_id, harness_id=row['harness_id']).first()
+                if end is not None:
+                    return row_key, Harness.objects.get(pk=row['harness_id']), end
+    return None
+
+
+def _free_designator(harness):
+    taken = {d.lower() for d in harness.ends.values_list('designator', flat=True)}
+    n = 1
+    while f'p{n}' in taken:
+        n += 1
+    return f'P{n}'
+
+
+def merge(setup, into, other):
+    """``other`` (a harness of ``setup``) made part of ``into``: its connectors (renamed where the name is taken), wires,
+    splices, groups, bundle marks and other items moved over, its sets kept apart; plugged in where it was; ``other``
+    itself archived, empty. Not one that has been built (its records name it)."""
+    from harnesses.models import HarnessGroup, HarnessItem, HarnessMark, HarnessSplice, Wire
+    if other.records.exists():
+        raise ValidationError(f'{other.number} has been built: it can\'t be made part of {into.number}.')
+    now = rows(setup)
+    mine = next(k for k, r in now.items() if r['kind'] == 'harness' and r['harness_id'] == into.pk)
+    theirs = next(k for k, r in now.items() if r['kind'] == 'harness' and r['harness_id'] == other.pk)
+    taken_sets = set(into.wires.exclude(wire_set='').values_list('wire_set', flat=True)) | \
+        set(into.splices.exclude(wire_set='').values_list('wire_set', flat=True))
+    renamed = {}
+
+    def set_name(name):   # one of its sets: a name of its own in ``into`` (two harnesses' set 1 are not one set)
+        if not name:
+            return name
+        if name not in renamed:
+            new, n = name, 1
+            while new in taken_sets:
+                n += 1
+                new = f'{name}-{n}'[:20]
+            taken_sets.add(new)
+            renamed[name] = new
+        return renamed[name]
+    position = into.ends.count()
+    for end in other.ends.order_by('position', 'pk'):
+        if into.ends.filter(designator__iexact=end.designator).exists():
+            end.designator = _free_designator(into)
+        end.harness, end.position = into, position
+        position += 1
+        end.save()
+    for wire in Wire.objects.filter(harness=other):
+        wire.harness, wire.wire_set = into, set_name(wire.wire_set)
+        wire.save()
+    for splice in HarnessSplice.objects.filter(harness=other):
+        splice.harness, splice.wire_set = into, set_name(splice.wire_set)
+        splice.save()
+    for group in HarnessGroup.objects.filter(harness=other):
+        if into.groups.filter(name=group.name).exists():
+            group.delete()   # (the group of that name ``into`` has already: its wires go into it)
+        else:
+            group.harness = into
+            group.save()
+    HarnessItem.objects.filter(harness=other).update(harness=into)
+    HarnessMark.objects.filter(harness=other).update(harness=into)
+    plugged = dict(now[mine]['ends'])
+    plugged.update(now[theirs]['ends'])
+    place(setup, mine, ends=plugged)
+    Placement.objects.filter(setup=setup, key=theirs).delete()
+    from web.archive import archive
+    archive(other, title=f'{other} (made part of {into.number})')
+    return into
+
+
+@transaction.atomic
+def combine(setup, ends, pairs, definitions=(None, None)):
+    """A harness drawn from or to a connector a harness plugs into already: that harness grows (a connector of its own
+    plugged in at the other end; two harnesses there: one, the second made part of the first), and the wires ``pairs``
+    are added between the two. None when neither connector has a harness: a new one is made (``connect``)."""
+    from harnesses.models import HarnessEnd, Wire
+    from inventory.models import mating
+    now = rows(setup)
+    if ends[0] == ends[1]:
+        raise ValidationError('Pick two different connectors.')
+    for key, connector in ends:
+        if key not in now or now[key]['device_id'] != connector.device_id:
+            raise ValidationError('That connector is not in this setup.')
+    found = [occupant(setup, key, connector.pk, now) for key, connector in ends]
+    if not any(found):
+        return None
+    harness = (found[0] or found[1])[1]
+    if found[0] and found[1] and found[0][1].pk != found[1][1].pk:
+        merge(setup, found[0][1], found[1][1])
+        found[1] = (found[0][0], harness, HarnessEnd.objects.get(pk=found[1][2].pk))
+    key_of = next(k for k, r in rows(setup).items() if r['kind'] == 'harness' and r['harness_id'] == harness.pk)
+    made = []
+    for (key, connector), there, definition in zip(ends, found, definitions):
+        if there:
+            made.append(there[2])
+            continue
+        end = HarnessEnd(harness=harness, designator=_free_designator(harness), position=harness.ends.count())
+        end.used = definition or mating(connector.used)
+        end.save()
+        plugged = dict(rows(setup)[key_of]['ends'])
+        plugged[str(end.pk)] = [key, connector.pk]
+        place(setup, key_of, ends=plugged)
+        made.append(end)
+    pins = [{p.number: p for p in c.pins.all()} for _, c in ends]
+    for a, b in pairs:
+        pa, pb = pins[0].get(a), pins[1].get(b)
+        if pa is None or pb is None:
+            raise ValidationError(f'There is no pin {a if pa is None else b} on that connector.')
+        same = Wire.objects.filter(harness=harness, from_end=made[0], from_pin__iexact=a, to_end=made[1], to_pin__iexact=b).exists() or \
+            Wire.objects.filter(harness=harness, from_end=made[1], from_pin__iexact=b, to_end=made[0], to_pin__iexact=a).exists()
+        if same:
+            continue
+        in_set = pa if pa.wire_set else pb
+        Wire.objects.create(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, signal=pa.signal or pb.signal,
+                            wire_set=in_set.wire_set, set_type=in_set.set_type, wire_group=pa.wire_group or pb.wire_group)
+    return harness
+
+
 def connect(setup, ends, name, pairs, definitions=(None, None)):
     """A new harness between two connectors in ``setup``, placed and plugged in: ``ends`` [(device key, connector)]
-    its P1 and P2 (``item definitions``: what each is made of, an item definition or a family), ``pairs`` [(pin of the first, pin of the
+    its P1 and P2 (``item definitions``: what each is made of, an item definition or a family; none: the other gender
+    of the device connector's family), ``pairs`` [(pin of the first, pin of the
     second)] its wires, with the signals and sets of the pins."""
     from harnesses.models import Harness, HarnessEnd, Wire
     now = rows(setup)
@@ -94,9 +222,10 @@ def connect(setup, ends, name, pairs, definitions=(None, None)):
             raise ValidationError('That connector is not in this setup.')
     harness = Harness.objects.create(setup=setup, name=name.strip()[:200] or 'Harness')
     made = []
+    from inventory.models import mating
     for i, ((_, connector), definition) in enumerate(zip(ends, definitions)):
         end = HarnessEnd(harness=harness, designator=f'P{i + 1}', position=i)
-        end.used = definition
+        end.used = definition or mating(connector.used)   # none given: what mates with the device's (its other gender)
         end.save()
         made.append(end)
     pins = [{p.number: p for p in c.pins.all()} for _, c in ends]
@@ -159,6 +288,11 @@ def plug(setup, harness, wanted=None):
 def problems(setup, now=None):
     """What is wrong with ``setup``: [(key, message)]: a harness end not plugged in, two in one connector, a wire on a
     pin the device connector hasn't, a wire whose signal is not the pin's."""
+    return [(key, message) for key, _, message in problems_of(setup, now)]
+
+
+def problems_of(setup, now=None):
+    """``problems``, each with what of the harness it is about: [(key, harness end or wire, message)]."""
     from devices.models import Connector
     from harnesses.models import HarnessEnd, Wire
     now = now if now is not None else rows(setup)
@@ -172,17 +306,17 @@ def problems(setup, now=None):
             where, connector_id = spot(row['ends'].get(str(end.pk)))
             label = f'{end.harness.number} {end.designator}'
             if where is None or where not in now:
-                found.append((key, f'{label} is not plugged in.'))
+                found.append((key, end, f'{label} is not plugged in.'))
                 continue
             target = now[where]
             connector = Connector.objects.filter(pk=connector_id or 0, device_id=target['device_id']).select_related('device').first()
             if connector is None:
-                found.append((key, f'{label} is plugged into {target["label"] or "a device"}, but not into one of its connectors.'))
+                found.append((key, end, f'{label} is plugged into {target["label"] or "a device"}, but not into one of its connectors.'))
                 continue
             plugged[end.pk] = connector
             spot_at = (where, connector.pk)
             if spot_at in taken:
-                found.append((key, f'{label} and {taken[spot_at]} both plug into {target["label"] or connector.device.number} {connector.designator}.'))
+                found.append((key, end, f'{label} and {taken[spot_at]} both plug into {target["label"] or connector.device.number} {connector.designator}.'))
             taken[spot_at] = label
         for wire in Wire.objects.filter(harness_id=row['harness_id']):   # each wire's pins: there, and carrying what they do
             for end_id, pin in ((wire.from_end_id, wire.from_pin), (wire.to_end_id, wire.to_pin)):
@@ -191,9 +325,9 @@ def problems(setup, now=None):
                     continue
                 device_pin = connector.pins.filter(number__iexact=pin).first()
                 if device_pin is None:
-                    found.append((key, f'{connector} has no pin {pin} ({ends[end_id].harness.number} {wire}).'))
+                    found.append((key, wire, f'{connector} has no pin {pin} ({ends[end_id].harness.number} {wire}).'))
                 elif wire.signal and device_pin.signal and wire.signal.strip().lower() != device_pin.signal.strip().lower():
-                    found.append((key, f'{ends[end_id].harness.number} {wire}: the wire carries "{wire.signal}", '
+                    found.append((key, wire, f'{ends[end_id].harness.number} {wire}: the wire carries "{wire.signal}", '
                                        f'{connector}:{pin} is "{device_pin.signal}".'))
     return found
 

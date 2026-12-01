@@ -1,14 +1,15 @@
 {% load static osmia %}<!DOCTYPE html>
-{# A harness on paper (its page's ⬇ PDF): the title block, the pinout and the bundle drawn as on its page, the wire list, #}
-{# what it is made of, its notes. The browser's print makes the PDF ("Save as PDF"); it opens by itself. #}
+{# Harnesses on paper (a harness page's ⬇ PDF: one; a setup's ⬇ Wire diagrams: each of its harnesses): each its title #}
+{# block, its pinout and bundle drawn as on its page, its wire list, what it is made of, its notes. ``sheets``: one #}
+{# each. The browser's print makes the PDF ("Save as PDF"); it opens by itself. #}
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <title>{{ harness.number }} {{ harness.name }}{% if harness.version %} v{{ harness.version }}{% endif %}</title>
+  <title>{{ title }}</title>
   <link rel="stylesheet" href="{% fresh 'web/osmia.css' %}">
   <style>
     @page { size: A4 landscape; margin: 12mm 12mm 14mm;
-            @bottom-left { content: "{{ harness.number|cut:'"' }} {{ harness.name|cut:'"' }}"; font: 9px system-ui, sans-serif; color: #6b7280; }
+            @bottom-left { content: "{{ title|cut:'"' }}"; font: 9px system-ui, sans-serif; color: #6b7280; }
             @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 9px system-ui, sans-serif; color: #6b7280; } }
     body { background: #fff; color: #111827; margin: 0; font: 12px system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .sheet { max-width: 1060px; margin: 0 auto; padding: 16px; }
@@ -35,39 +36,41 @@
     .notes { white-space: pre-wrap; }
     .problems { color: #b91c1c; }
     .wires-section { break-before: page; }
+    .harness-sheet + .harness-sheet { break-before: page; margin-top: 40px; }
     @media print { .print-bar { display: none; } .sheet { max-width: none; padding: 0; } }
   </style>
 </head>
 <body>
-<div class="print-bar"><b>{{ harness.number }}</b><span class="muted">Your browser's print makes the PDF: pick "Save as PDF".</span><span class="spacer"></span>
+<div class="print-bar"><b>{{ title }}</b><span class="muted">Your browser's print makes the PDF: pick "Save as PDF".</span><span class="spacer"></span>
   <button type="button" class="btn primary" onclick="window.print()">⬇ Save as PDF</button>
-  <a class="btn" href="{{ harness.get_absolute_url }}">Back to {{ harness.number }}</a></div>
+  <a class="btn" href="{{ back }}">Back to {{ back_name }}</a></div>
 <div class="sheet">
+{% for sheet in sheets %}{% with harness=sheet.harness %}<div class="harness-sheet" data-sheet="{{ harness.pk }}">
   <div class="title-block">
     <div><h1>{{ harness.number }}</h1><div class="name">{{ harness.name }}</div></div>
     <dl>
-      <dt>Version</dt><dd>{% if harness.version %}v{{ harness.version }}{% if changed %} + changes{% endif %}{% else %}not saved{% endif %}</dd>
+      <dt>Version</dt><dd>{% if harness.version %}v{{ harness.version }}{% if sheet.changed %} + changes{% endif %}{% else %}not saved{% endif %}</dd>
       <dt>Status</dt><dd>{{ harness.get_status_display }}</dd>
       {% if harness.setup %}<dt>Setup</dt><dd>{{ harness.setup }}</dd>{% endif %}
-      <dt>Wires</dt><dd>{{ wire_count }}</dd>
+      <dt>Wires</dt><dd>{{ sheet.wire_count }}</dd>
       <dt>Printed</dt><dd>{% now "j M Y" %}{% if user.is_authenticated %} · {{ user.get_full_name|default:user.username }}{% endif %}</dd>
     </dl>
     {% if harness.description %}<p class="what">{{ harness.description|linebreaksbr }}</p>{% endif %}
   </div>
-  {% if problems %}<p class="problems"><b>To look at:</b> {{ problems|join:" · " }}</p>{% endif %}
+  {% if sheet.problems %}<p class="problems"><b>To look at:</b> {{ sheet.problems|join:" · " }}</p>{% endif %}
 
   <h2>Pinout</h2>
-  <div class="drawing"><div class="pinout-draw" id="pinout-draw"><div class="set-chips"></div><svg class="pinout-drawing" role="img" aria-label="The pinout"></svg></div></div>
-  {% if drawing.bundle.marks %}<h2>Bundle</h2>
-  <div class="drawing"><div class="bundle-view" id="bundle-view"><div class="set-chips"></div><svg class="bundle-lines" role="img" aria-label="The bundle"></svg>
+  <div class="drawing"><div class="pinout-draw" data-pinout-draw id="pinout-draw-{{ harness.pk }}"><div class="set-chips"></div><svg class="pinout-drawing" role="img" aria-label="The pinout of {{ harness.number }}"></svg></div></div>
+  {% if sheet.drawing.bundle.marks %}<h2>Bundle</h2>
+  <div class="drawing"><div class="bundle-view" data-bundle-view><div class="set-chips"></div><svg class="bundle-lines" role="img" aria-label="The bundle"></svg>
     <div class="bundle-draw"><svg class="bundle-drawing" role="img" aria-label="The trunk"></svg></div></div></div>{% endif %}
-  {{ drawing|json_script:"pinout-data" }}
+  {{ sheet.drawing|json_script:sheet.data_id }}
 
   <section class="wires-section">
-  <h2>Wire list <span class="muted small">{{ wire_count }}</span></h2>
+  <h2>Wire list <span class="muted small">{{ sheet.wire_count }}</span></h2>
   <table class="print-list">
     <tr><th class="num">#</th><th>From</th><th>To</th><th>Purpose</th><th>Set</th><th>Colour</th><th>Gauge</th><th class="num">Length (mm)</th><th>Wire</th></tr>
-    {% for r in wire_rows %}<tr{% if r.w.pk in bad_wires %} class="bad"{% endif %}>
+    {% for r in sheet.wire_rows %}<tr{% if r.w.pk in sheet.bad_wires %} class="bad"{% endif %}>
       <td class="num muted">{{ r.n }}</td><td><b>{{ r.from }}</b></td><td><b>{{ r.to }}</b>{% for a in r.also %}<div class="small muted">{{ a }}</div>{% endfor %}</td>
       <td>{{ r.w.signal }}</td>
       <td class="small">{{ r.w.wire_set }}{% if r.w.set_type %} <span class="muted">{{ r.w.set_type }}</span>{% endif %}{% if r.w.wire_group %}<div class="muted">{{ r.w.wire_group }}</div>{% endif %}</td>
@@ -80,22 +83,25 @@
   <h2>Bill of materials <span class="muted small">for one</span></h2>
   <table class="print-list">
     <tr><th>Item definition</th><th>Description</th><th class="num">Quantity</th><th>For</th></tr>
-    {% for b in bom.rows %}<tr><td>{{ b.what.number|default:b.what }}</td><td>{{ b.what.description }}</td><td class="num">{{ b.quantity|qty }} {{ b.what.unit }}</td><td class="small">{{ b.for }}</td></tr>
+    {% for b in sheet.bom.rows %}<tr><td>{{ b.what.number|default:b.what }}</td><td>{{ b.what.description }}</td><td class="num">{{ b.quantity|qty }} {{ b.what.unit }}</td><td class="small">{{ b.for }}</td></tr>
     {% empty %}<tr><td colspan="4" class="muted">Nothing yet.</td></tr>{% endfor %}
-    {% if bom.missing %}<tr class="bad"><td colspan="4">No item definition: {{ bom.missing|join:", " }}</td></tr>{% endif %}
+    {% if sheet.bom.missing %}<tr class="bad"><td colspan="4">No item definition: {{ sheet.bom.missing|join:", " }}</td></tr>{% endif %}
   </table>
 
   {% if harness.notes %}<h2>Notes</h2><p class="notes">{{ harness.notes }}</p>{% endif %}
+</div>{% endwith %}{% empty %}<p class="muted">No harnesses.</p>{% endfor %}
 </div>
 <script src="{% fresh 'web/colours.js' %}"></script>
 <script src="{% fresh 'harnesses/pinout.js' %}"></script><script src="{% fresh 'harnesses/bundle.js' %}"></script>
 <script>
-  (function () {
-    var drawn = document.getElementById('pinout-data');
-    if (!drawn) return;
-    Pinout.mount(document.getElementById('pinout-draw'), JSON.parse(drawn.textContent), WireColours.HEX);
-    var bundle = document.getElementById('bundle-view');
-    if (bundle) Bundle.mount(bundle, JSON.parse(drawn.textContent), { url: '', csrf: '' });
+  (function () {   // each sheet's pinout (and bundle) drawn as on its harness's page
+    document.querySelectorAll('[data-sheet]').forEach(function (sheet) {
+      var drawn = document.getElementById('pinout-data-' + sheet.dataset.sheet);
+      if (!drawn) return;
+      Pinout.mount(sheet.querySelector('[data-pinout-draw]'), JSON.parse(drawn.textContent), WireColours.HEX);
+      var bundle = sheet.querySelector('[data-bundle-view]');
+      if (bundle) Bundle.mount(bundle, JSON.parse(drawn.textContent), { url: '', csrf: '' });
+    });
     document.documentElement.dataset.drawn = '1';
     {% if not request.GET.noprint %}window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });{% endif %}
   })();

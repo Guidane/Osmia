@@ -140,6 +140,7 @@ class PageTests(SetupBase):
 
 class ConnectTests(SetupBase):
     def test_a_harness_made_between_two_connectors(self):
+        contents.place(self.setup, self.loom, ends={})   # (the loom unplugged: these two connectors free for a new one)
         self.j1.pins.filter(number__in=['6', '7']).update(wire_set='CAN', set_type='Twisted')
         response = self.client.post(reverse('setups:change', args=[self.setup.pk]), {
             'action': 'connect', 'name': 'Controller J1 to board J1',
@@ -170,6 +171,7 @@ class HarnessRequestTests(SetupBase):
             'action': 'request_harness', 'a': self.ctrl, 'b': self.load, **post}, follow=True)
 
     def test_asked_made_between_the_two_and_who_asked_hears(self):
+        contents.place(self.setup, self.loom, ends={})   # (the loom unplugged: these two connectors free for a new one)
         from django.contrib.auth import get_user_model
         from setups.models import HarnessRequest
         from web.models import Notification
@@ -206,3 +208,160 @@ class HarnessRequestTests(SetupBase):
         self.assertEqual((first.status, first.harness, second.status), ('done', self.harness, 'cancelled'))
         response = self.client.post(change, {'action': 'request_cancel', 'request_id': first.pk}, follow=True)
         self.assertContains(response, 'That request is closed already.')
+
+
+class MatingConnectorTests(SetupBase):
+    """A harness drawn between two device connectors: each of its connectors, when none is given, is what mates with the
+    device's (its family's other gender; made when the family hasn't it); the popup offers it."""
+    def test_each_harness_connector_the_other_gender_of_the_devices(self):
+        contents.place(self.setup, self.loom, ends={})   # (the loom unplugged: these two connectors free for a new one)
+        from inventory.models import Branch, Family
+        dsub = Family.objects.create(name='D-sub 9')
+        socket = Branch.objects.create(family=dsub, name='socket', contacts='socket')
+        Connector.objects.filter(pk=self.j1.pk).update(definition=None, family=None, branch=socket)
+        m12 = Family.objects.create(name='M12 4')                                      # no genders yet, the device's a pin
+        pin = Branch.objects.create(family=m12, name='pin', contacts='pin')
+        Connector.objects.filter(pk=self.board_j1.pk).update(definition=None, family=None, branch=pin)
+        page = self.client.get(self.setup.get_absolute_url())
+        mates = {c['id']: c['mate'] for d in page.context['diagram']['devices'] for c in d['connectors']}
+        self.assertEqual((mates[self.j1.pk], mates[self.board_j1.pk]), ('D-sub 9 / pin', 'M12 4 / socket'))   # offered
+        self.client.post(reverse('setups:change', args=[self.setup.pk]), {
+            'action': 'connect', 'name': 'Mated', 'a': self.ctrl, 'a_connector': self.j1.pk, 'b': self.load,
+            'b_connector': self.board_j1.pk, 'wire': ['["1", "1"]']})
+        p1, p2 = self.setup.harnesses.get(name='Mated').ends.all()
+        self.assertEqual((str(p1.used), p1.used.contacts), ('D-sub 9 / pin', 'pin'))   # made, as the other gender
+        self.assertEqual((str(p2.used), p2.used.contacts), ('M12 4 / socket', 'socket'))
+        for key, row in contents.rows(self.setup).items():                             # (both free again for another)
+            if row['kind'] == 'harness':
+                contents.place(self.setup, key, ends={})
+        self.client.post(reverse('setups:change', args=[self.setup.pk]), {             # as the popup sends it: by name
+            'action': 'connect', 'name': 'Named', 'a': self.ctrl, 'a_connector': self.j1.pk, 'b': self.load,
+            'b_connector': self.board_j1.pk, 'a_definition': 'D-sub 9 / pin', 'b_definition': 'M12 4', 'wire': ['["1", "1"]']})
+        p1, p2 = self.setup.harnesses.get(name='Named').ends.all()
+        self.assertEqual((str(p1.used), p2.used), ('D-sub 9 / pin', m12))
+        self.assertEqual(Branch.objects.filter(family=dsub, contacts='pin').count(), 1)   # not made twice
+
+
+class ProblemMarkTests(SetupBase):
+    """What is wrong with a harness (its own, and what its setup finds with it) shown on it: the wire or connector in its
+    drawing (outlined red, what is wrong said on it), its pill in the setup diagram, its row in the harness list."""
+    def test_marked_on_the_wire_the_connector_the_pill_and_the_row(self):
+        from harnesses.models import Wire
+        wrong = Wire.objects.create(harness=self.harness, from_end=self.p1, from_pin='1', to_end=self.p2, to_pin='9')   # board J1 has no pin 9
+        drawing = self.client.get(self.harness.get_absolute_url()).context['drawing']
+        self.assertIn('has no pin 9', ' '.join(drawing['problems']['wires'][str(wrong.pk)]))
+        contents.place(self.setup, self.loom, ends={str(self.p1.pk): [self.ctrl, self.j1.pk]})   # P2 unplugged
+        drawing = self.client.get(self.harness.get_absolute_url()).context['drawing']
+        self.assertIn('P2 is not plugged in', ' '.join(drawing['problems']['ends'][str(self.p2.pk)]))
+        page = self.client.get(self.harness.get_absolute_url())
+        self.assertContains(page, 'is not plugged in')                                     # in "To look at" too
+        pill = next(h for h in self.client.get(self.setup.get_absolute_url()).context['diagram']['harnesses'] if h['key'] == self.loom)
+        self.assertTrue(pill['bad'])
+        self.assertTrue(any('not plugged in' in s for s in pill['said']))
+        page = self.client.get(reverse('harnesses:list'))
+        self.assertContains(page, 'bad-row')
+        self.assertContains(page, 'is not plugged in')
+        self.assertTrue(next(h for h in page.context['harnesses'] if h.pk == self.harness.pk).said)
+
+
+class SetupTabsTests(SetupBase):
+    """The Devices and Harnesses tabs as tables, the harnesses only shown (made and plugged in in the diagram); the
+    harnesses' bill of materials together (CSV) and their wire diagrams (one PDF)."""
+    def test_tables_the_harnesses_not_changed_here(self):
+        page = self.client.get(self.setup.get_absolute_url())
+        text = page.content.decode()
+        self.assertNotIn('value="plug"', text)
+        self.assertNotIn('value="add_harness"', text)
+        self.assertContains(page, 'P1 → Controller J1')                                 # where each connector plugs in
+        rows = page.context['device_rows']
+        controller = next(r for r in rows if r[0] == self.ctrl)
+        self.assertEqual([h.pk for h in controller[4]], [self.harness.pk])             # what plugs into it
+        self.assertContains(page, reverse('setups:bom', args=[self.setup.pk]))
+        self.assertContains(page, reverse('setups:wire_diagrams', args=[self.setup.pk]))
+
+    def test_the_bom_of_all_its_harnesses_and_their_wire_diagrams(self):
+        self.p1.definition = self.plug
+        self.p1.save()
+        response = self.client.get(reverse('setups:bom', args=[self.setup.pk]))
+        self.assertIn('.csv', response['Content-Disposition'])
+        text = response.content.decode('utf-8-sig')
+        self.assertIn('Item definition,Description,Quantity,Unit,Harnesses', text)
+        self.assertIn('DSUB-9-PLUG', text)
+        self.assertIn(self.harness.number, text)
+        page = self.client.get(reverse('setups:wire_diagrams', args=[self.setup.pk]))
+        self.assertEqual(len(page.context['sheets']), 1)
+        self.assertContains(page, f'id="pinout-data-{self.harness.pk}"')
+        self.assertContains(page, 'Back to Burn-in rack')
+
+
+class CombineTests(SetupBase):
+    """A harness drawn in the diagram from or to a connector a harness plugs into already: that harness grows (a
+    connector of its own at the other one); both with a harness: the two made one (the second archived); a built one is
+    not."""
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from devices.models import Device, Pin
+        cls.boards = []
+        for n in (2, 3):
+            board = Device.objects.create(number=f'LOAD-{n}', name=f'Load board {n}')
+            j1 = Connector.objects.create(device=board, designator='J1')
+            for number, signal in (('1', '+24 V'), ('3', '0 V')):
+                Pin.objects.create(connector=j1, number=number, signal=signal)
+            key = contents.place(cls.setup, kind='device', device_id=board.pk, label=f'Load board {n}', x=600)
+            cls.boards.append((key, j1))
+
+    def drag(self, a, b, pairs, **more):
+        return self.client.post(reverse('setups:change', args=[self.setup.pk]), {
+            'action': 'connect', 'name': 'New one', 'a': a[0], 'a_connector': a[1].pk, 'b': b[0], 'b_connector': b[1].pk,
+            'wire': [f'["{x}", "{y}"]' for x, y in pairs], **more}, follow=True)
+
+    def harnesses(self):
+        return [r['harness_id'] for r in contents.rows(self.setup).values() if r['kind'] == 'harness']
+
+    def test_from_a_connector_with_a_harness_it_grows(self):
+        page = self.drag((self.ctrl, self.j1), self.boards[0], [('1', '1')])
+        self.assertContains(page, f'{self.harness} now has 3 connectors')
+        self.assertEqual(self.harnesses(), [self.harness.pk])                            # no new harness
+        p3 = self.harness.ends.get(designator='P3')
+        row = next(r for r in contents.rows(self.setup).values() if r['kind'] == 'harness')
+        self.assertEqual(row['ends'][str(p3.pk)], [self.boards[0][0], self.boards[0][1].pk])   # plugged in there
+        wire = self.harness.wires.get(to_end=p3)
+        self.assertEqual((wire.from_end, wire.from_pin, wire.to_pin, wire.signal), (self.p1, '1', '1', '+24 V'))
+        self.drag(self.boards[0], (self.ctrl, self.j1), [('3', '2')])                  # both its own: just a wire more
+        self.assertEqual(self.harness.ends.count(), 3)
+        self.assertEqual(self.harness.wires.filter(from_end=p3, to_end=self.p1).count(), 1)
+        self.drag((self.ctrl, self.j1), self.boards[0], [('1', '1')])                  # one there already: not twice
+        self.assertEqual(self.harness.wires.filter(to_end=p3).count(), 1)
+
+    def test_two_harnesses_made_one(self):
+        from harnesses.models import Harness
+        from web.models import Archived
+        self.drag(self.boards[0], self.boards[1], [('1', '1'), ('3', '3')])             # a new one, between the two boards
+        other = Harness.objects.get(name='New one')
+        Harness.objects.filter(pk=self.harness.pk).update(name='Loom')
+        self.connect('1', '1', wire_set='1')
+        other.wires.update(wire_set='1')
+        before = self.harness.wires.count() + other.wires.count()
+        page = self.drag((self.ctrl, self.j1), self.boards[0], [('2', '3')])
+        self.assertContains(page, 'now has 4 connectors')
+        self.assertEqual(self.harnesses(), [self.harness.pk])
+        self.assertEqual(sorted(self.harness.ends.values_list('designator', flat=True)), ['P1', 'P2', 'P3', 'P4'])
+        self.assertEqual(self.harness.wires.count(), before + 1)                       # its own, the other's, the new one
+        sets = set(self.harness.wires.values_list('wire_set', flat=True))
+        self.assertTrue({'1', '1-2'} <= sets, sets)                                            # the two harnesses' set 1 kept apart
+        self.assertFalse(Harness.objects.filter(pk=other.pk).exists())                   # archived (to restore)
+        self.assertTrue(Archived.objects.filter(title__contains='made part of').exists())
+        row = next(r for r in contents.rows(self.setup).values() if r['kind'] == 'harness')
+        self.assertEqual(len(row['ends']), 4)                                            # all plugged in where they were
+
+    def test_a_built_harness_is_not_made_part_of_another(self):
+        from harnesses.models import Harness
+        from records.models import Record
+        self.drag(self.boards[0], self.boards[1], [('1', '1')])
+        other = Harness.objects.get(name='New one')
+        Record.objects.create(tag='H-X-001', harness=other)
+        page = self.drag((self.ctrl, self.j1), self.boards[0], [('1', '1')])
+        self.assertContains(page, 'has been built')
+        self.assertEqual(len(self.harnesses()), 2)
+        self.assertEqual(self.harness.ends.count(), 2)                                   # nothing of it was done

@@ -42,6 +42,8 @@ class Placement(models.Model):
     label = models.CharField(max_length=100, blank=True)          # a device's name in the setup, e.g. Load board 2
     x = models.IntegerField(default=0)
     y = models.IntegerField(default=0)
+    w = models.PositiveIntegerField(default=0)                    # a device's box as sized by hand (0: as its connectors need)
+    h = models.PositiveIntegerField(default=0)
     harness = models.ForeignKey('harnesses.Harness', null=True, blank=True, on_delete=models.CASCADE, related_name='placements')
     ends = models.JSONField(default=dict, blank=True)              # a harness's {end id: key of the device it plugs into}
     handles = models.JSONField(default=dict, blank=True)           # a harness's {end id: [x, y] its line is pinned at}
@@ -60,7 +62,7 @@ class Placement(models.Model):
         if self.kind == self.Kind.DEVICE and self.device_id:
             d = self.device
             return {'kind': 'device', 'key': self.key, 'label': self.label or d.number, 'number': d.number, 'name': d.name,
-                    'colour': d.colour, 'x': self.x, 'y': self.y,
+                    'colour': d.colour, 'x': self.x, 'y': self.y, 'w': self.w, 'h': self.h,
                     'connectors': [{'id': c.pk, 'designator': c.designator, 'name': c.name, 'side': c.side, 'along': c.along}
                                    for c in d.connectors.all()]}
         if self.kind == self.Kind.HARNESS and self.harness_id:

@@ -214,7 +214,7 @@ class PdfTests(BrowserTestCase):
         page = self.go(h.get_absolute_url() + '?pdf=1&noprint=1')
         expect(page).to_have_title(re.compile(rf'^{h.number} Sensor breakout'))      # (the PDF's name)
         expect(page.locator('html[data-drawn]')).to_have_count(1)
-        expect(page.locator('#pinout-draw svg g[data-pin]').first).to_be_attached()   # the pinout drawn
+        expect(page.locator('[data-pinout-draw] svg g[data-pin]').first).to_be_attached()   # the pinout drawn
         expect(page.locator('table.print-list').first).to_contain_text('P1 pin 17 (Shield)')
         page.emulate_media(media='print')
         self.assertGreater(len(page.pdf(prefer_css_page_size=True)), 10000)
@@ -242,3 +242,19 @@ class SignalColourPopupTests(BrowserTestCase):
         self.see('Signal colours saved (6)')
         self.assertEqual(SignalColour.of('CAN_H'), 'white/green')
         self.assertEqual(SignalColour.of('GND'), '')
+
+
+class ProblemOutlineTests(BrowserTestCase):
+    def test_a_wire_on_a_pin_the_device_has_not_outlined_red_on_the_harness_and_its_pill(self):
+        from django.core.management import call_command
+        from harnesses.models import Harness, Wire
+        call_command('demo', stdout=open('nul', 'w'))
+        h = Harness.objects.get(number='H-0001')
+        p1, p2 = h.ends.all()[:2]
+        wrong = Wire.objects.create(harness=h, from_end=p1, from_pin='4', to_end=p2, to_pin='4', signal='X')
+        page = self.go(h.get_absolute_url())
+        bad = page.locator(f'.pd-wire.pd-bad[data-wire="{wrong.pk}"]').first
+        expect(bad).to_be_attached()
+        expect(bad.locator('title')).to_contain_text('has no pin 4')
+        page = self.go(h.setup.get_absolute_url())
+        expect(page.locator('#diagram .pill.bad')).to_contain_text('⚠ H-0001')

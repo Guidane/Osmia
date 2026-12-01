@@ -35,7 +35,7 @@ tr.placed.picked td { background: var(--select); }
 .inline-edit form { margin-top: 6px; }
 .plug-form { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 6px; }
 .badge.removed, .badge.stale { background: var(--danger-soft); color: var(--danger); }
-.diagram .pill.bad rect { fill: var(--danger); }
+.diagram .pill.bad rect { stroke: var(--danger); stroke-width: 3.5; }   /* what is wrong: outlined red (its line red, dashed) */
 .siblings { margin: -6px 0 10px; }
 .menu-inline { position: relative; }
 .menu-inline > summary { list-style: none; }
@@ -68,3 +68,13 @@ tr.placed.picked td { background: var(--select); }
 .request-brief .inline-form { flex-wrap: wrap; }
 /* View: clicked for details, not moved (the boxes, squares and handles keep the pointer, not the grab hand) */
 .diagram:not(.editing) .device, .diagram:not(.editing) .sq, .diagram:not(.editing) .handle { cursor: pointer; }
+/* ＋ Device: the Devices page's devices to put into the setup */
+dialog.add-device { width: min(720px, calc(100vw - 32px)); height: min(560px, calc(100vh - 32px)); }
+dialog.add-device form { display: flex; flex-direction: column; height: 100%; }
+.add-device-list { overflow: auto; display: block; }
+.add-device-list tr[data-pick-device] { cursor: pointer; }
+.add-device-list tr[data-pick-device]:hover, .add-device-list tr[data-pick-device]:focus { background: var(--hover); }
+/* a device's corner: dragged to size its box (Edit only) */
+.diagram .grip { fill: transparent; stroke: var(--muted, #6b7280); stroke-width: 1.5; display: none; cursor: nwse-resize; }
+.diagram.editing .grip { display: inline; }
+.diagram .grip:hover { stroke: var(--brand); }

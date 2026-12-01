@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load osmia %}
 {% block title %}Pins of {{ connector }} · Osmia{% endblock %}
 {% block leave_to %}{{ connector.device.get_absolute_url }}{% endblock %}
 {% block content %}
@@ -10,7 +10,7 @@
     <tr><th>Pin</th><th>Signal</th><th>Group</th><th>Set</th><th>Set type</th><th>Description</th><th title="Take it away">✕</th></tr>
     {% for p in pins %}<tr>
       <td><input name="number_{{ p.pk }}" value="{{ p.number }}" aria-label="Pin number" class="pin-no" required></td>
-      <td><input name="signal_{{ p.pk }}" value="{{ p.signal }}" aria-label="Signal of pin {{ p.number }}"></td>
+      <td><span class="signal-pick"><input name="signal_{{ p.pk }}" value="{{ p.signal }}" aria-label="Signal of pin {{ p.number }}"><button type="button" class="btn small ghost" data-signal-pick title="Pick the signal (as in a harness)">▾</button></span></td>
       <td><input name="group_{{ p.pk }}" value="{{ p.wire_group }}" list="pin-groups" data-group aria-label="Group of pin {{ p.number }}" class="pin-group"></td>
       <td><select name="set_{{ p.pk }}" data-set aria-label="Set of pin {{ p.number }}"><option value="">—</option>
         {% for s in sets %}<option{% if s == p.wire_set %} selected{% endif %}>{{ s }}</option>{% endfor %}<option value="+">＋ New set</option></select></td>
@@ -20,7 +20,7 @@
     </tr>{% endfor %}
     {% for number in new %}<tr class="new">
       <td><input name="number_new{{ forloop.counter0 }}" value="{{ number }}" aria-label="New pin number" class="pin-no" placeholder="New"></td>
-      <td><input name="signal_new{{ forloop.counter0 }}" aria-label="Signal"></td>
+      <td><span class="signal-pick"><input name="signal_new{{ forloop.counter0 }}" aria-label="Signal"><button type="button" class="btn small ghost" data-signal-pick title="Pick the signal (as in a harness)">▾</button></span></td>
       <td><input name="group_new{{ forloop.counter0 }}" list="pin-groups" data-group aria-label="Group" class="pin-group"></td>
       <td><select name="set_new{{ forloop.counter0 }}" data-set aria-label="Set"><option value="">—</option>{% for s in sets %}<option>{{ s }}</option>{% endfor %}<option value="+">＋ New set</option></select></td>
       <td><select name="set_type_new{{ forloop.counter0 }}" data-type aria-label="Set type">{% for t in set_types %}<option>{{ t }}</option>{% endfor %}</select></td>
@@ -32,7 +32,17 @@
   <div class="actions pad"><button class="btn primary">Save</button></div>
 </form>
 {% endblock %}
-{% block scripts %}<script>
+{% block scripts %}{{ signals|json_script:"signal-tree" }}<script src="{% fresh 'harnesses/purposes.js' %}"></script><script>
+  /* A pin's signal: picked from the same tree of signals as a harness's wires (or typed). */
+  (function () {
+    var tree = JSON.parse(document.getElementById('signal-tree').textContent);
+    document.querySelectorAll('[data-signal-pick]').forEach(function (b) {
+      var input = b.parentNode.querySelector('input');
+      b.addEventListener('click', function () {
+        Purposes.pick(tree, input.value, function (v) { input.value = v; input.dispatchEvent(new Event('change', { bubbles: true })); input.focus(); });
+      });
+    });
+  })();
   /* Sets: picked from the list, or a new one (the next free number, then in every list); the pins of a set are all of
      one type and in one group, so changing it on one changes it on all, and a pin put into a set takes the set's. */
   var form = document.getElementById('pins');

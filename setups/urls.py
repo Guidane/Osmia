@@ -12,4 +12,6 @@ urlpatterns = [
     path('<int:pk>/copy/', views.copy, name='copy'),
     path('<int:pk>/change/', views.change, name='change'),
     path('<int:pk>/needs/', views.needs, name='needs'),
+    path('<int:pk>/bom/', views.bom, name='bom'),
+    path('<int:pk>/wire-diagrams/', views.wire_diagrams, name='wire_diagrams'),
 ]

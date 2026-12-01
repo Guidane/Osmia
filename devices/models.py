@@ -23,7 +23,8 @@ class Device(DefinitionOrFamily):
         IN_HOUSE = 'in_house', 'Made in-house'
         EXTERNAL = 'external', 'Bought (external)'
 
-    number = models.CharField('device number', max_length=100)
+    number = models.CharField('device number', max_length=100, blank=True,
+                              help_text='Left empty: the next free one (D-0001, D-0002, …).')
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     origin = models.CharField(max_length=10, choices=Origin, default=Origin.IN_HOUSE)
@@ -43,6 +44,11 @@ class Device(DefinitionOrFamily):
 
     def __str__(self):
         return f'{self.number} {self.name}'
+
+    def save(self, *args, **kwargs):
+        if not (self.number or '').strip():   # none given: the next free D-0001, D-0002, …
+            self.number = next_device_number()
+        super().save(*args, **kwargs)
 
     def get_absolute_url(self):
         return reverse('devices:device', args=[self.pk])
@@ -127,3 +133,14 @@ class DeviceVersion(Version):
 
     class Meta(Version.Meta):
         constraints = [models.UniqueConstraint(fields=['device', 'number'], name='unique_device_version')]
+
+
+def next_device_number():
+    """The next free device number of Osmia's own: D-0001, D-0002, … (after the highest one there is)."""
+    import re
+    taken = {n.lower() for n in Device.objects.values_list('number', flat=True)}
+    last = max([int(m.group(1)) for n in taken if (m := re.fullmatch(r'd-(\d+)', n))] or [0])
+    n = last + 1
+    while f'd-{n:04d}' in taken:
+        n += 1
+    return f'D-{n:04d}'
