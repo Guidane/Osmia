@@ -8,6 +8,7 @@
   <form method="post" action="{% url 'inventory:families_import' %}" enctype="multipart/form-data" class="inline-form" data-families-import>{% csrf_token %}
     <label class="btn">⬆ Import<input type="file" name="file" accept=".json,application/json" hidden data-import-file></label>
     <label class="small"><input type="checkbox" name="replace" value="1"> replace those already there</label></form>
+  <a class="btn ghost" href="{% url 'inventory:families_format' %}" title="What a file of connector families holds: to make one by hand, or with an AI from a datasheet">⬇ Format</a>
   {% if group %}<a class="btn" href="?branch={{ group.pk }}">Change {{ group.name }}</a>{% endif %}
   <a class="btn" href="?new=branch{% if group %}&amp;group={{ group.pk }}{% endif %}">＋ Branch</a>
   <a class="btn primary" href="?new=family{% if group %}&amp;group={{ group.pk }}{% endif %}">＋ New family</a></div>

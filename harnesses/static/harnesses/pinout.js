@@ -43,12 +43,13 @@
   function face(end, flat) {
     var F = end.face, high = F.below || F.h, turned = !flat && F.w > F.h;
     var corners = F.outline || [], f;
-    if (!turned) f = { w: F.w, h: F.h, shape: F.shape, box: [0, 0, F.w, high], turned: false, at: F.contacts, outline: corners };
+    if (!turned) f = { w: F.w, h: F.h, shape: F.shape, box: [0, 0, F.w, high], turned: false, at: F.contacts, outline: corners, sizes: F.sizes || {} };
     else f = { w: F.h, h: F.w, shape: F.shape, box: [F.h - high, 0, high, F.w], turned: true,
                at: F.contacts.map(function (c) { return [c[0], F.h - c[2], c[1]]; }),
-               outline: corners.map(function (p) { return [F.h - p[1], p[0]]; }) };
+               outline: corners.map(function (p) { return [F.h - p[1], p[0]]; }), sizes: F.sizes || {} };
     return upright(f);
   }
+  function radius(f, n) { return R * ((f.sizes || {})[n] || 1); }   // a contact bigger or smaller than usual (its face's sizes)
   function upright(f) {
     var main = f.at.filter(function (c) { return c[2] <= f.box[1] + f.box[3]; });   // (not the row of pins it has not, below it)
     var one = main.filter(function (c) { return String(c[0]) === '1'; })[0] ||
@@ -56,7 +57,7 @@
     if (!one || one[2] <= f.box[1] + f.box[3] / 2) return f;
     var bx = f.box[0], by = f.box[1], bw = f.box[2], bh = f.box[3];
     var turn = function (x, y) { return [2 * bx + bw - x, 2 * by + bh - y]; };   // half a turn round the outline's middle
-    return { w: f.w, h: f.h, shape: f.shape, box: f.box, turned: f.turned, round: true,
+    return { w: f.w, h: f.h, shape: f.shape, box: f.box, turned: f.turned, round: true, sizes: f.sizes,
              at: f.at.map(function (c) {
                if (c[2] > by + bh) return c;   // the extra row below stays below
                var xy = turn(c[1], c[2]);
@@ -449,7 +450,7 @@
         f.at.forEach(function (p) {
           var g = el('g', { class: 'pd-pin' + (has[p[0]] ? '' : ' empty'), 'data-end': e.id, 'data-pin': p[0] }, over);
           el('title', {}, g).textContent = e.designator + ':' + p[0] + (signal[e.id + ':' + p[0]] ? ' ' + signal[e.id + ':' + p[0]] : '');
-          el('circle', { cx: fx + p[1], cy: fy + p[2], r: R }, g);
+          el('circle', { cx: fx + p[1], cy: fy + p[2], r: radius(f, p[0]) }, g);
           text(g, fx + p[1], fy + p[2] + 4, p[0], 'pd-num');
           remember(e.id + ':' + p[0], g);
           if (state.from && state.from.end === e.id && state.from.pin === p[0]) g.classList.add('chosen');
@@ -1418,7 +1419,7 @@
     f.at.forEach(function (p) {
       var xy = at(p[1], p[2]), g = el('g', { class: 'pd-pin' + (p[0] in signal ? '' : ' empty'), 'data-pin': p[0] }, svg);
       el('title', {}, g).textContent = p[0] + (signal[p[0]] ? ' ' + signal[p[0]] : '');
-      el('circle', { cx: xy[0], cy: xy[1], r: R }, g);
+      el('circle', { cx: xy[0], cy: xy[1], r: radius(f, p[0]) }, g);
       text(g, xy[0], xy[1] + 4, p[0], 'pd-num');
       if (onPin) {
         g.addEventListener('mouseenter', function () { onPin(p[0], true); });

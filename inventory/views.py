@@ -331,6 +331,17 @@ def standard_categories(request):
 
 
 @login_required
+def families_format(request):
+    """What a connector families file holds (to give to whoever, or whatever, makes one), with this Osmia's families."""
+    from django.http import HttpResponse
+
+    from .faces import describe_families
+    response = HttpResponse(describe_families(), content_type='text/markdown; charset=utf-8')
+    response['Content-Disposition'] = 'attachment; filename="osmia connector families format.md"'
+    return response
+
+
+@login_required
 def families_export(request):
     """The connector families (?group=: those of that branch and under it) as a file to take into another Osmia."""
     from .faces import export_families
@@ -423,6 +434,7 @@ def _face_sent(text):
         outline = [[float(x), float(y)] for x, y in data.get('outline') or []] if shape == 'custom' else None
         leads = data.get('leads')
         leads = {str(k).strip(): str(v) for k, v in leads.items()} if isinstance(leads, dict) else None
+        sizes = data.get('sizes') if isinstance(data.get('sizes'), dict) else None
     except (ValueError, TypeError, KeyError, AttributeError):
         raise ValidationError('The connector could not be read.')
     if shape == 'custom' and len(outline) < 3:
@@ -433,7 +445,7 @@ def _face_sent(text):
     twice = sorted({n for n in numbers if numbers.count(n) > 1})
     if twice:
         raise ValidationError(f'Contact {", ".join(twice)} is there twice.')
-    face = fitted(shape, contacts, outline)
+    face = fitted(shape, contacts, outline, sizes)
     if leads is not None:   # wire leads, not contacts: each one's colour (one not given or not known: the usual one)
         face['leads'] = {n: wire_colour(leads.get(n)) or lead_colour(n) for n in numbers}
     return face
@@ -443,7 +455,7 @@ def _face_sent(text):
 def connector(request, pk):
     """The connector editor of a family: its outline and its contacts (where each sits, its number), as seen from the
     pin side; made from a ready-made one, or changed by hand. Its pin and socket branches are made with it."""
-    from .faces import SHAPES, STARTS, preset, preset_choices, start
+    from .faces import SHAPES, SIZES, STARTS, preset, preset_choices, start
     item = get_object_or_404(Family, pk=pk)
     if request.method == 'POST':
         try:
@@ -471,7 +483,7 @@ def connector(request, pk):
         messages.success(request, f'The {item} connector is saved.')
         return redirect('inventory:connector' if request.POST.get('action') == 'start' else 'inventory:family', pk=item.pk)
     return render(request, 'inventory/connector.html', {'family': item, 'face': item.face or {'shape': 'rect', 'contacts': []},
-                                                        'shapes': SHAPES, 'starts': STARTS, 'presets': preset_choices()})
+                                                        'shapes': SHAPES, 'sizes': SIZES, 'starts': STARTS, 'presets': preset_choices()})
 
 
 @login_required

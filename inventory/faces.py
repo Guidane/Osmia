@@ -32,36 +32,64 @@ def _numbers(n):
     return [str(i) for i in range(1, n + 1)]
 
 
-def _custom(contacts, outline):
+SIZES = [(0.6, 'Small'), (1, 'Normal'), (1.5, 'Big'), (2, 'Very big')]   # a contact's size: times the usual one
+
+
+def _sizes(sizes, contacts):
+    """The sizes of a face's contacts that are not the usual one ({number: factor}, 0.4 to 3), for those it has."""
+    numbers = {str(c[0]) for c in contacts}
+    out = {}
+    for n, s in (sizes or {}).items():
+        try:
+            s = round(min(max(float(s), 0.4), 3), 2)
+        except (TypeError, ValueError):
+            continue
+        if str(n) in numbers and s != 1:
+            out[str(n)] = s
+    return out
+
+
+def _with_sizes(face, sizes):
+    if sizes:
+        face['sizes'] = sizes
+    return face
+
+
+def _custom(contacts, outline, sizes=None):
     """A face with an outline of its own: everything moved (by whole grid steps) to start at 0, the size what both take."""
     step = PITCH / 2
-    xs = [p[0] for p in outline] + [c[1] - R - 4 for c in contacts]
-    ys = [p[1] for p in outline] + [c[2] - R - 4 for c in contacts]
+    r = lambda c: R * (sizes or {}).get(str(c[0]), 1)
+    xs = [p[0] for p in outline] + [c[1] - r(c) - 4 for c in contacts]
+    ys = [p[1] for p in outline] + [c[2] - r(c) - 4 for c in contacts]
     dx, dy = math.ceil(-min(xs) / step) * step, math.ceil(-min(ys) / step) * step
-    w = max([p[0] for p in outline] + [c[1] + R + 4 for c in contacts]) + dx
-    h = max([p[1] for p in outline] + [c[2] + R + 4 for c in contacts]) + dy
-    return {'shape': 'custom', 'w': round(w, 1), 'h': round(h, 1),
-            'contacts': [[str(n), round(x + dx, 1), round(y + dy, 1)] for n, x, y in contacts],
-            'outline': [[round(x + dx, 1), round(y + dy, 1)] for x, y in outline]}
+    w = max([p[0] for p in outline] + [c[1] + r(c) + 4 for c in contacts]) + dx
+    h = max([p[1] for p in outline] + [c[2] + r(c) + 4 for c in contacts]) + dy
+    return _with_sizes({'shape': 'custom', 'w': round(w, 1), 'h': round(h, 1),
+                        'contacts': [[str(n), round(x + dx, 1), round(y + dy, 1)] for n, x, y in contacts],
+                        'outline': [[round(x + dx, 1), round(y + dy, 1)] for x, y in outline]}, sizes)
 
 
-def fitted(shape, contacts, outline=None):
-    """The face with its outline fitted around the contacts (moved to start at the margin); a custom outline as drawn."""
+def fitted(shape, contacts, outline=None, sizes=None):
+    """The face with its outline fitted around the contacts (moved to start at the margin); a custom outline as drawn.
+    ``sizes``: the contacts bigger or smaller than usual ({number: factor})."""
+    sizes = _sizes(sizes, contacts)
     if shape == 'custom' and outline and len(outline) >= 3:
-        return _custom(contacts, outline)
+        return _custom(contacts, outline, sizes)
     shape = 'rect' if shape == 'custom' else shape
     if not contacts:
         return {'shape': shape, 'w': 2 * (MARGIN + R), 'h': 2 * (MARGIN + R), 'contacts': []}
-    xs, ys = [c[1] for c in contacts], [c[2] for c in contacts]
-    dx, dy = MARGIN + R - min(xs), MARGIN + R - min(ys)
-    w, h = max(xs) - min(xs) + 2 * (MARGIN + R), max(ys) - min(ys) + 2 * (MARGIN + R)
+    r = lambda c: R * sizes.get(str(c[0]), 1)
+    lo_x, hi_x = min(c[1] - r(c) for c in contacts), max(c[1] + r(c) for c in contacts)
+    lo_y, hi_y = min(c[2] - r(c) for c in contacts), max(c[2] + r(c) for c in contacts)
+    dx, dy = MARGIN - lo_x, MARGIN - lo_y
+    w, h = hi_x - lo_x + 2 * MARGIN, hi_y - lo_y + 2 * MARGIN
     if shape == 'circle':
         side = max(w, h)
         dx, dy, w, h = dx + (side - w) / 2, dy + (side - h) / 2, side, side
     if shape == 'dsub':   # room for the slanted sides
         dx, w = dx + PITCH / 2, w + PITCH
-    return {'shape': shape, 'w': round(w, 1), 'h': round(h, 1),
-            'contacts': [[str(n), round(x + dx, 1), round(y + dy, 1)] for n, x, y in contacts]}
+    return _with_sizes({'shape': shape, 'w': round(w, 1), 'h': round(h, 1),
+                        'contacts': [[str(n), round(x + dx, 1), round(y + dy, 1)] for n, x, y in contacts]}, sizes)
 
 
 def start(kind, positions, columns=None):
@@ -311,13 +339,26 @@ def import_families(data, replace=False):
         names = [str(n).strip()[:100] for n in (path or []) if str(n).strip()]
         return _branch(' › '.join(names)) if names else None
 
-    def face(value):
+    def face(value, name):
+        """A face as the file gives it, checked and fitted again (numbers as text, its outline round its contacts)."""
         if not isinstance(value, dict) or not value:
             return {}
-        contacts = value.get('contacts')
-        if not isinstance(contacts, list) or not all(isinstance(c, list) and len(c) == 3 for c in contacts):
-            raise ValidationError('A face in the file is not one Osmia can draw.')
-        return value
+        try:
+            contacts = [[str(c[0]).strip(), float(c[1]), float(c[2])] for c in value.get('contacts')]
+            shape = value.get('shape') if value.get('shape') in dict(SHAPES) else 'rect'
+            outline = [[float(x), float(y)] for x, y in value.get('outline') or []] if shape == 'custom' else None
+        except (TypeError, ValueError, IndexError, KeyError):
+            raise ValidationError(f'{name}: its face is not one Osmia can draw: "contacts" is a list of [number, x, y].')
+        numbers = [c[0] for c in contacts]
+        if not contacts or '' in numbers or len(set(numbers)) != len(numbers):
+            raise ValidationError(f'{name}: its face needs contacts, each with a number of its own.')
+        if shape == 'custom' and len(outline) < 3:
+            raise ValidationError(f'{name}: an outline of its own ("custom") needs at least 3 corners.')
+        out = fitted(shape, contacts, outline, value.get('sizes') if isinstance(value.get('sizes'), dict) else None)
+        if isinstance(value.get('leads'), dict):
+            from harnesses.models import wire_colour
+            out['leads'] = {n: wire_colour(value['leads'].get(n)) or lead_colour(n) for n in numbers}
+        return out
     made = replaced = kept = 0
     with transaction.atomic():
         for path in data.get('branches') or []:
@@ -331,10 +372,10 @@ def import_families(data, replace=False):
                 kept += 1
                 continue
             if family is None:
-                family = Family.objects.create(name=name, group=branch(f.get('branch')), face=face(f.get('face')))
+                family = Family.objects.create(name=name, group=branch(f.get('branch')), face=face(f.get('face'), name))
                 made += 1
             else:
-                family.group, family.face = branch(f.get('branch')) or family.group, face(f.get('face')) or family.face
+                family.group, family.face = branch(f.get('branch')) or family.group, face(f.get('face'), name) or family.face
                 family.save(update_fields=['group', 'face'])
                 replaced += 1
             for g in f.get('genders') or []:
@@ -392,3 +433,79 @@ def contact_numbers(found):
     from devices.models import pin_order
     face = face_of(found)
     return sorted({str(c[0]) for c in face['contacts']}, key=pin_order) if face else []
+
+
+FORMAT = """# Osmia connector families file
+
+Connector families (a D-sub 9, an M12 5-pin, a Gecko-MT 4+4) with their faces, as one JSON file (UTF-8): how the
+contacts sit and are numbered, the outline round them, and the genders (pin, socket). Osmia takes it in on Connector
+families (⬆ Import), or on the Import page; ⬇ Export there gives a file of this kind to compare with. A family Osmia has
+already (by name) is kept as it is, unless "replace those already there" is ticked.
+
+```json
+{
+  "kind": "osmia connector families",
+  "version": 1,
+  "branches": [["Connectors", "Gecko"]],
+  "families": [
+    {"name": "Gecko-MT 4+4",
+     "branch": ["Connectors", "Gecko"],
+     "genders": [{"name": "pin", "contacts": "pin"}, {"name": "socket", "contacts": "socket"}],
+     "face": {
+       "shape": "custom",
+       "contacts": [["P1", 0, 0], ["P2", 39, 0], ["P3", 78, 0], ["P4", 117, 0],
+                    ["1", 13, 39], ["2", 39, 39], ["3", 65, 39], ["4", 91, 39]],
+       "sizes": {"P1": 1.5, "P2": 1.5, "P3": 1.5, "P4": 1.5},
+       "outline": [[-26, -26], [143, -26], [143, 65], [-26, 65]]
+     }}
+  ]
+}
+```
+
+(The Gecko-MT example shows the fields; its contact places are made up. Take a real connector's from its drawing.)
+
+## A family
+
+- `name` (needed): what the connector is called, unique in Osmia: "D-sub 9", "M12 A-coded 8", "Gecko-MT 4+4".
+- `branch`: where it sits in the tree of families, from the top down: `["Connectors", "Gecko"]`. Each one is made
+  when it isn't there; list them in `branches` too (top-level list of such paths).
+- `genders`: its genders, each `{"name": ..., "contacts": "pin" | "socket"}`. Usually `pin` (male) and `socket`
+  (female). A harness or device connector names a family with its gender: "Gecko-MT 4+4 / socket".
+- `face`: how its contacts sit, below. Without a face Osmia draws a connector's pins in a row.
+
+## The face
+
+The face is drawn **as you look at the mating side of the pin (male) connector**; Osmia mirrors it for the socket.
+Its units: **26 is the usual distance between two contacts (2.54 mm)**, so about 10 per mm; x to the right, y down.
+Osmia moves everything to start at its margin and fits the outline, so only where the contacts sit relative to each
+other matters (0, 0 for the first is fine).
+
+- `shape`: the outline: SHAPES_HERE. `rect`, `dsub` (the slanted D-sub shell, wide side up) and `circle` are fitted
+  round the contacts; `custom` is the outline given in `outline`.
+- `contacts` (needed): one `[number, x, y]` per contact: its number **as printed on the connector** ("1", "A2", "P1")
+  as text, and where it sits. Every number once.
+- `outline`: for `custom`: its corners `[x, y]` in order round it (at least 3), in the same units as the contacts.
+- `sizes`: contacts bigger or smaller than the usual one (a power contact beside signal contacts):
+  `{number: times the usual size}`, from 0.4 to 3 (SIZE_NAMES_HERE). The others are the usual size (about 2 mm).
+- `leads`: for a connector with wire leads instead of contacts (a pigtail): `{number: colour}`, each lead's colour
+  as a wire colour (`black`, `white/blue`, …).
+
+Take the contact places and numbers from the connector's drawing (its datasheet), measured from its middle or from one
+contact. When the numbering is not known, say so below the file rather than guess.
+"""
+
+
+def describe_families(names=True):
+    """The connector families file format, with its shapes and sizes filled in; ``names``: and this Osmia's families."""
+    from .models import Family
+    text = FORMAT.replace('SHAPES_HERE', ', '.join(f'`{value}`' for value, _ in SHAPES))
+    text = text.replace('SIZE_NAMES_HERE', ', '.join(f'{label.lower()} {value:g}' for value, label in SIZES))
+    if not names:
+        return text
+    lines = ['', '## The connector families of this Osmia', '']
+    for family in Family.objects.prefetch_related('branches').order_by('name'):
+        genders = [b.name for b in family.branches.all()]
+        lines.append(f'- {family.name}' + (f' (genders: {", ".join(genders)})' if genders else ''))
+    if len(lines) == 3:
+        lines.append('(none yet)')
+    return text + '\n'.join(lines) + '\n'

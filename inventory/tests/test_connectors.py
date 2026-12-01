@@ -180,3 +180,58 @@ class FamilyFileTests(Base):
         self.assertTrue(Family.objects.get(name='D-sub 9').face['contacts'])        # replaced, as asked
         response = self.client.post(reverse('inventory:families_import'), {'file': upload({'nope': 1})}, follow=True)
         self.assertContains(response, 'not a file of connector families')
+
+
+class FamilyFormatTests(Base):
+    """The connector families file described (⬇ Format, the AI instructions), so a family can be made from a datasheet:
+    its own example taken in; contact numbers as text, places as numbers, the outline fitted; contacts bigger or smaller
+    than usual (sizes) kept, in the editor too."""
+    def example(self):
+        import re
+        from inventory.faces import FORMAT
+        return json.loads(re.search(r'```json\n(.*?)\n```', FORMAT, re.S).group(1))
+
+    def test_the_format_and_its_example_taken_in(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        text = self.client.get(reverse('inventory:families_format')).content.decode()
+        self.assertIn('26 is the usual distance between two contacts', text)
+        self.assertIn('`sizes`', text)
+        self.assertContains(self.client.get(reverse('inventory:families')), reverse('inventory:families_format'))
+        ai = self.client.get(reverse('web:ai_instructions')).content.decode()
+        self.assertIn('## Osmia connector families file', ai)
+        self.assertNotIn("Don't make faces up", ai)
+        data = self.example()
+        data['families'][0]['face']['contacts'][4] = [1, '13', 39.0]                   # a number as a number, a place as text
+        sent = SimpleUploadedFile('f.json', json.dumps(data).encode(), content_type='application/json')
+        self.client.post(reverse('web:import'), {'file': sent}, follow=True)          # (the Import page knows it too)
+        gecko = Family.objects.get(name='Gecko-MT 4+4')
+        self.assertEqual(gecko.group.name, 'Gecko')
+        self.assertEqual(set(gecko.branches.values_list('contacts', flat=True)), {'pin', 'socket'})
+        self.assertEqual([c[0] for c in gecko.face['contacts']], ['P1', 'P2', 'P3', 'P4', '1', '2', '3', '4'])
+        self.assertEqual(gecko.face['sizes'], {'P1': 1.5, 'P2': 1.5, 'P3': 1.5, 'P4': 1.5})
+        self.assertEqual(gecko.face['shape'], 'custom')
+        self.assertTrue(min(min(c[1], c[2]) for c in gecko.face['contacts']) > 0)    # moved onto the drawing
+
+    def test_a_bad_face_is_refused_with_its_name(self):
+        from inventory.faces import import_families
+        from django.core.exceptions import ValidationError
+        data = self.example()
+        data['families'][0]['face']['contacts'] = [['1', 0], ['2', 26, 0]]
+        with self.assertRaisesMessage(ValidationError, 'Gecko-MT 4+4: its face is not one Osmia can draw'):
+            import_families(data)
+        data['families'][0]['face']['contacts'] = [['1', 0, 0], ['1', 26, 0]]
+        with self.assertRaisesMessage(ValidationError, 'each with a number of its own'):
+            import_families(data)
+
+    def test_the_editor_keeps_a_contacts_size_and_fits_round_it(self):
+        family = Family.objects.create(name='Power 2', face=start('row', 2))
+        url = reverse('inventory:connector', args=[family.pk])
+        face = {'shape': 'rect', 'contacts': [['1', 0, 0], ['2', 26, 0]], 'sizes': {'1': 2, '2': 1, '9': 3}}
+        self.client.post(url, {'action': 'save', 'face': json.dumps(face)})
+        family.refresh_from_db()
+        self.assertEqual(family.face['sizes'], {'1': 2})                                # the usual size and no such contact: not kept
+        plain = Family.objects.create(name='Plain 2', face={})
+        self.client.post(reverse('inventory:connector', args=[plain.pk]), {'action': 'save', 'face': json.dumps({**face, 'sizes': {}})})
+        plain.refresh_from_db()
+        self.assertGreater(family.face['h'], plain.face['h'])                           # room for the big one
+        self.assertNotIn('sizes', plain.face)

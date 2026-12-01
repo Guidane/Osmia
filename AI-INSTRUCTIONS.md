@@ -37,6 +37,7 @@ correct the file.
 | Anything, or several kinds of records at once | **Osmia data file** (JSON): any of its sections |
 | A list of item definitions (parts) only | Osmia data file with `item_definitions`, or a CSV of item definitions |
 | A list of budgets only | Osmia data file with `budgets`, or a CSV of budgets |
+| A connector (how its contacts sit: a datasheet drawing) | Osmia data file with `connector_families`, or an Osmia connector families file |
 | One device (its connectors and pins) | Osmia data file with `devices`, or an Osmia device file |
 | One harness (its connectors and wires, a pinout) | Osmia data file with `harnesses`, or an Osmia harness file |
 
@@ -122,9 +123,10 @@ harnesses and orders Osmia already has are kept as they are. Dates are written `
 
 ### connector_families
 
-Connector families with their faces (how the contacts sit) are best moved with Osmia's own file of them (Connector
-families › ⬇ Export). In a data file: `"connector_families": {"families": [...]}` as in that file. Families Osmia has
-already are kept. Don't make faces up: name the families instead (see the list at the end, when there is one).
+Connector families with their faces (how the contacts sit and are numbered): `"connector_families": {"branches":
+[...], "families": [...]}`, each family as in "The Osmia connector families file" below (or a file of just them, of
+that kind). Families Osmia has already (by name) are kept. Use a family Osmia has when the connector is one of them (see
+the list at the end, when there is one); make a new one from the connector's drawing when it isn't.
 
 ### item_definitions
 
@@ -216,6 +218,64 @@ DSUB-9-PLUG,D-sub 9 plug housing,Connectors / D-sub,pcs,Acme Electronics,2.50,10
 
 Budgets: `Number`, `Name` (needed), `Part of`, `Setup`, `Owner`, `Amount`, `Department`, `Starts`, `Ends`, `Active`,
 `Notes`.
+
+## Osmia connector families file
+
+Connector families (a D-sub 9, an M12 5-pin, a Gecko-MT 4+4) with their faces, as one JSON file (UTF-8): how the
+contacts sit and are numbered, the outline round them, and the genders (pin, socket). Osmia takes it in on Connector
+families (⬆ Import), or on the Import page; ⬇ Export there gives a file of this kind to compare with. A family Osmia has
+already (by name) is kept as it is, unless "replace those already there" is ticked.
+
+```json
+{
+  "kind": "osmia connector families",
+  "version": 1,
+  "branches": [["Connectors", "Gecko"]],
+  "families": [
+    {"name": "Gecko-MT 4+4",
+     "branch": ["Connectors", "Gecko"],
+     "genders": [{"name": "pin", "contacts": "pin"}, {"name": "socket", "contacts": "socket"}],
+     "face": {
+       "shape": "custom",
+       "contacts": [["P1", 0, 0], ["P2", 39, 0], ["P3", 78, 0], ["P4", 117, 0],
+                    ["1", 13, 39], ["2", 39, 39], ["3", 65, 39], ["4", 91, 39]],
+       "sizes": {"P1": 1.5, "P2": 1.5, "P3": 1.5, "P4": 1.5},
+       "outline": [[-26, -26], [143, -26], [143, 65], [-26, 65]]
+     }}
+  ]
+}
+```
+
+(The Gecko-MT example shows the fields; its contact places are made up. Take a real connector's from its drawing.)
+
+### A family
+
+- `name` (needed): what the connector is called, unique in Osmia: "D-sub 9", "M12 A-coded 8", "Gecko-MT 4+4".
+- `branch`: where it sits in the tree of families, from the top down: `["Connectors", "Gecko"]`. Each one is made
+  when it isn't there; list them in `branches` too (top-level list of such paths).
+- `genders`: its genders, each `{"name": ..., "contacts": "pin" | "socket"}`. Usually `pin` (male) and `socket`
+  (female). A harness or device connector names a family with its gender: "Gecko-MT 4+4 / socket".
+- `face`: how its contacts sit, below. Without a face Osmia draws a connector's pins in a row.
+
+### The face
+
+The face is drawn **as you look at the mating side of the pin (male) connector**; Osmia mirrors it for the socket.
+Its units: **26 is the usual distance between two contacts (2.54 mm)**, so about 10 per mm; x to the right, y down.
+Osmia moves everything to start at its margin and fits the outline, so only where the contacts sit relative to each
+other matters (0, 0 for the first is fine).
+
+- `shape`: the outline: `rect`, `dsub`, `circle`, `custom`. `rect`, `dsub` (the slanted D-sub shell, wide side up) and `circle` are fitted
+  round the contacts; `custom` is the outline given in `outline`.
+- `contacts` (needed): one `[number, x, y]` per contact: its number **as printed on the connector** ("1", "A2", "P1")
+  as text, and where it sits. Every number once.
+- `outline`: for `custom`: its corners `[x, y]` in order round it (at least 3), in the same units as the contacts.
+- `sizes`: contacts bigger or smaller than the usual one (a power contact beside signal contacts):
+  `{number: times the usual size}`, from 0.4 to 3 (small 0.6, normal 1, big 1.5, very big 2). The others are the usual size (about 2 mm).
+- `leads`: for a connector with wire leads instead of contacts (a pigtail): `{number: colour}`, each lead's colour
+  as a wire colour (`black`, `white/blue`, …).
+
+Take the contact places and numbers from the connector's drawing (its datasheet), measured from its middle or from one
+contact. When the numbering is not known, say so below the file rather than guess.
 
 ## Osmia device file
 

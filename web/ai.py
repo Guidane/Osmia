@@ -42,6 +42,7 @@ correct the file.
 | Anything, or several kinds of records at once | **Osmia data file** (JSON): any of its sections |
 | A list of item definitions (parts) only | Osmia data file with `item_definitions`, or a CSV of item definitions |
 | A list of budgets only | Osmia data file with `budgets`, or a CSV of budgets |
+| A connector (how its contacts sit: a datasheet drawing) | Osmia data file with `connector_families`, or an Osmia connector families file |
 | One device (its connectors and pins) | Osmia data file with `devices`, or an Osmia device file |
 | One harness (its connectors and wires, a pinout) | Osmia data file with `harnesses`, or an Osmia harness file |
 
@@ -129,9 +130,10 @@ harnesses and orders Osmia already has are kept as they are. Dates are written `
 
 ### connector_families
 
-Connector families with their faces (how the contacts sit) are best moved with Osmia's own file of them (Connector
-families › ⬇ Export). In a data file: `"connector_families": {"families": [...]}` as in that file. Families Osmia has
-already are kept. Don't make faces up: name the families instead (see the list at the end, when there is one).
+Connector families with their faces (how the contacts sit and are numbered): `"connector_families": {"branches":
+[...], "families": [...]}`, each family as in "The Osmia connector families file" below (or a file of just them, of
+that kind). Families Osmia has already (by name) are kept. Use a family Osmia has when the connector is one of them (see
+the list at the end, when there is one); make a new one from the connector's drawing when it isn't.
 
 ### item_definitions
 
@@ -273,7 +275,9 @@ def _formats(names=True):
     harness = harness.replace('SIGNAL_RULES_HERE', signal_colours_text() if names else 'PWR: red, GND: black, TX+: white, TX-: blue, RX+: white, RX-: blue, to begin with')
     for old, new in (('The families this Osmia knows are\n  listed at the end of this file.', 'The families this Osmia knows are\n  listed at the end of this file, when there is such a list.'),):
         device, harness = device.replace(old, new), harness.replace(old, new)
-    return _demoted(device.strip()) + '\n\n' + _demoted(harness.strip()) + '\n\n'
+    from inventory.faces import describe_families
+    families = describe_families(names=False)
+    return _demoted(families.strip()) + '\n\n' + _demoted(device.strip()) + '\n\n' + _demoted(harness.strip()) + '\n\n'
 
 
 def _names():

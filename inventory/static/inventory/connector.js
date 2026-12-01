@@ -3,8 +3,9 @@
    around them, or one of its own: its corners dragged, a new corner pulled out of the middle of an edge, a picked
    corner taken away. The view fits the window; zoomed (buttons, the wheel) and moved by dragging what is empty. Wire
    leads (a pigtail): each contact a lead of its colour (picked with it; at first the colour code, 1 black, 2 brown, 3
-   red, …). Saved as {shape, contacts: [[number, x, y]], outline: [[x, y]], leads: {number: colour}} (inventory.faces
-   fits it again). */
+   red, …). A contact can be bigger or smaller than usual (a power contact beside signal ones). Saved as {shape,
+   contacts: [[number, x, y]], outline: [[x, y]], leads: {number: colour}, sizes: {number: times the usual}}
+   (inventory.faces fits it again). */
 (function () {
   'use strict';
   var NS = 'http://www.w3.org/2000/svg', R = 10, PITCH = 26, MARGIN = 16, GRID = PITCH / 2, MAX_FIT = 4, K = 14;
@@ -18,6 +19,8 @@
   var leadsIn = document.querySelector('[data-leads]'), leadBox = document.querySelector('[data-lead-colour]'), colourAt = document.querySelector('[data-colour]');
   var CODE = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey', 'white'];
   var leads = data.leads ? Object.assign({}, data.leads) : null;
+  var sizes = Object.assign({}, data.sizes || {}), sizeIn = document.querySelector('[data-size]');
+  function rOf(c) { return R * (sizes[c[0]] || 1); }
   function usual(n) { return /^\d+$/.test(n) && +n > 0 ? CODE[(+n - 1) % CODE.length] : 'black'; }
   function leadOf(c) { if (!leads[c[0]]) leads[c[0]] = usual(c[0]); return leads[c[0]]; }
   var zoom = 1, pan = [0, 0], fitted = null, view = { scale: 1 }, panning = null, zoomLevel = document.querySelector('[data-zoom-level]');
@@ -34,17 +37,18 @@
   function fit() {   // everything moved to start at the margin, and the outline's size (as inventory.faces.fitted)
     var dx, dy, w, h;
     if (shape === 'custom') {   // its own corners: moved by whole grid steps, so contacts stay on the grid
-      var xs = corners.map(function (p) { return p[0]; }).concat(contacts.map(function (c) { return c[1] - R - 4; }));
-      var ys = corners.map(function (p) { return p[1]; }).concat(contacts.map(function (c) { return c[2] - R - 4; }));
+      var xs = corners.map(function (p) { return p[0]; }).concat(contacts.map(function (c) { return c[1] - rOf(c) - 4; }));
+      var ys = corners.map(function (p) { return p[1]; }).concat(contacts.map(function (c) { return c[2] - rOf(c) - 4; }));
       dx = Math.ceil(-min(xs) / GRID) * GRID; dy = Math.ceil(-min(ys) / GRID) * GRID;
-      w = max(corners.map(function (p) { return p[0]; }).concat(contacts.map(function (c) { return c[1] + R + 4; }))) + dx;
-      h = max(corners.map(function (p) { return p[1]; }).concat(contacts.map(function (c) { return c[2] + R + 4; }))) + dy;
+      w = max(corners.map(function (p) { return p[0]; }).concat(contacts.map(function (c) { return c[1] + rOf(c) + 4; }))) + dx;
+      h = max(corners.map(function (p) { return p[1]; }).concat(contacts.map(function (c) { return c[2] + rOf(c) + 4; }))) + dy;
       corners.forEach(function (p) { p[0] += dx; p[1] += dy; });
     } else {
       if (!contacts.length) return { w: 2 * (MARGIN + R), h: 2 * (MARGIN + R), dx: 0, dy: 0 };
-      var cx = contacts.map(function (c) { return c[1]; }), cy = contacts.map(function (c) { return c[2]; });
-      dx = MARGIN + R - min(cx); dy = MARGIN + R - min(cy);
-      w = max(cx) - min(cx) + 2 * (MARGIN + R); h = max(cy) - min(cy) + 2 * (MARGIN + R);
+      var lx = min(contacts.map(function (c) { return c[1] - rOf(c); })), hx = max(contacts.map(function (c) { return c[1] + rOf(c); }));
+      var ly = min(contacts.map(function (c) { return c[2] - rOf(c); })), hy = max(contacts.map(function (c) { return c[2] + rOf(c); }));
+      dx = MARGIN - lx; dy = MARGIN - ly;
+      w = hx - lx + 2 * MARGIN; h = hy - ly + 2 * MARGIN;
       if (shape === 'circle') { var side = Math.max(w, h); dx += (side - w) / 2; dy += (side - h) / 2; w = h = side; }
       if (shape === 'dsub') { dx += GRID; w += PITCH; }
     }
@@ -92,7 +96,7 @@
     else el('rect', { x: 0, y: 0, width: w, height: h, rx: 6, class: 'pd-face' }, svg);
     contacts.forEach(function (c) {
       var g = el('g', { class: 'pd-pin conn-contact' + (c === picked ? ' chosen' : '') + (leads ? ' lead' : '') }, svg);
-      var dot = el('circle', { cx: c[1], cy: c[2], r: R }, g);
+      var dot = el('circle', { cx: c[1], cy: c[2], r: rOf(c) }, g);
       if (leads) dot.style.fill = WireColours.paint(svg, leadOf(c)) || '#1f2937';   // (striped: its stripes round it)
       var t = el('text', { x: c[1], y: c[2] + 4, class: 'pd-num' }, g);
       if (leads) t.style.fill = WireColours.light(leadOf(c)) ? '#1f2937' : '#fff';
@@ -117,6 +121,7 @@
     pickedBox.hidden = !picked;
     cornerBox.hidden = !corner;
     if (picked && document.activeElement !== numberIn) numberIn.value = picked[0];
+    if (picked) sizeIn.value = String(sizes[picked[0]] || 1);
     leadBox.hidden = !(picked && leads);
     if (picked && leads) {   // its colour: a button, the popup of three columns (base, stripe, 2nd stripe)
       var lead = picked;
@@ -125,6 +130,8 @@
     }
     var face = { shape: shape, contacts: contacts };
     if (shape === 'custom') face.outline = corners;
+    face.sizes = {};   // (just the contacts there are, not the usual size)
+    contacts.forEach(function (c) { if (sizes[c[0]] && sizes[c[0]] !== 1) face.sizes[c[0]] = sizes[c[0]]; });
     if (leads) {   // (just the contacts there are)
       face.leads = {};
       contacts.forEach(function (c) { face.leads[c[0]] = leadOf(c); });
@@ -199,10 +206,16 @@
     if (!picked) return;
     var now = numberIn.value.trim();
     if (leads && leads[picked[0]] && !leads[now]) leads[now] = leads[picked[0]];
+    if (sizes[picked[0]] && !sizes[now]) sizes[now] = sizes[picked[0]];
     picked[0] = now;
     draw();
   });
   leadsIn.addEventListener('change', function () { leads = leadsIn.checked ? {} : null; draw(); });
+  sizeIn.addEventListener('change', function () {   // the picked contact bigger or smaller (a power contact beside signal ones)
+    if (!picked) return;
+    if (+sizeIn.value === 1) delete sizes[picked[0]]; else sizes[picked[0]] = +sizeIn.value;
+    draw();
+  });
   numberIn.addEventListener('blur', function () { draw(); });
   document.querySelector('[data-remove]').addEventListener('click', takeAway);
   document.querySelector('[data-remove-corner]').addEventListener('click', takeAway);

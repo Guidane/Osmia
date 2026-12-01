@@ -29,6 +29,7 @@ urlpatterns = [
     path('families/standard/', views.standard_families, name='families_standard'),
     path('families/export/', views.families_export, name='families_export'),
     path('families/import/', views.families_import, name='families_import'),
+    path('families/import/format/', views.families_format, name='families_format'),
     path('families/<int:pk>/brief/', views.family_brief, name='family_brief'),
     path('families/<int:pk>/', views.family, name='family'),
     path('families/<int:pk>/connector/', views.connector, name='connector'),

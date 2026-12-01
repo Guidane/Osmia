@@ -25,6 +25,7 @@
     <button type="button" class="btn small" data-add>＋ Contact</button>
     <span class="conn-picked" data-picked hidden>
       <label>Contact <input type="text" data-number maxlength="10" size="5"></label>
+      <label>Size <select data-size>{% for value, label in sizes %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
       <span data-lead-colour hidden>Lead <span data-colour></span></span>
       <button type="button" class="btn small ghost" data-remove title="Take it away">✕</button>
     </span>
