@@ -30,15 +30,11 @@
     </form>
     <div class="card flush">
       <table class="list browser-list">
-        <tr><th>Harness</th><th>Name</th>{% if not setup %}<th>Setup</th>{% endif %}<th class="num">Connectors</th><th class="num">Wires</th><th>Status</th><th>Version</th><th></th></tr>
+        <tr><th>Harness</th><th>Name</th><th></th></tr>
         {% for h in harnesses %}<tr data-row="{{ h.pk }}" data-brief-url="{% url 'harnesses:brief' h.pk %}" class="{% if picked.pk == h.pk %}on{% endif %}" tabindex="0">
           <td><a href="{{ h.get_absolute_url }}">{{ h.number }}</a></td><td>{{ h.name }}</td>
-          {% if not setup %}<td class="small">{{ h.setup|link }}</td>{% endif %}
-          <td class="num">{{ h.n_ends }}</td><td class="num">{{ h.n_wires }}</td>
-          <td><span class="badge{% if h.status == 'released' %} ok{% elif h.status == 'obsolete' %} failed{% endif %}">{{ h.get_status_display }}</span></td>
-          <td class="small">{% if h.version %}v{{ h.version }}{% else %}<span class="badge">Not saved</span>{% endif %}</td>
           {% include "web/_archive_cell.html" with thing=h kind="harness" %}
-        </tr>{% empty %}<tr><td colspan="8" class="empty small">{% if q or setup or alone or work or status %}No harnesses match.{% else %}No harnesses yet.{% endif %}</td></tr>{% endfor %}
+        </tr>{% empty %}<tr><td colspan="3" class="empty small">{% if q or setup or alone or work or status %}No harnesses match.{% else %}No harnesses yet.{% endif %}</td></tr>{% endfor %}
       </table>
     </div>
   </div>

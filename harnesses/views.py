@@ -123,6 +123,11 @@ def harness(request, pk):
         return response
     wires = item.ordered_wires()
     found = item.problems()
+    if request.GET.get('pdf'):   # on paper: the browser's print makes the PDF
+        return render(request, 'harnesses/print.html', {
+            'harness': item, 'drawing': _drawing(item, wires), 'wire_rows': _wire_rows(wires), 'bom': _bom(item),
+            'wire_count': len(wires), 'problems': [text for _, text in found], 'changed': versions.changed(item),
+            'bad_wires': {thing.pk for thing, _ in found if isinstance(thing, Wire)}})
     from inventory import picker
     return render(request, 'harnesses/harness.html', {'drawing': _drawing(item, wires), 'family_picker': picker.dialog(),
         'harness': item, 'wire_rows': _wire_rows(wires), 'bom': _bom(item), 'wire_count': len(wires),

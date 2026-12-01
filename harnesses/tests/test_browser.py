@@ -200,3 +200,21 @@ class WireCardTests(BrowserTestCase):
         expect(card).to_contain_text('→ P2:24')
         if os.environ.get('WIRE_SHOT'):
             page.screenshot(path=os.environ['WIRE_SHOT'].replace('.png', '-splice.png'), full_page=True)
+
+
+class PdfTests(BrowserTestCase):
+    """⬇ PDF: the harness on paper (the browser's print makes the PDF): its title block, pinout, wire list and notes."""
+    def test_the_harness_on_paper(self):
+        from django.core.management import call_command
+        from harnesses.models import Harness
+        call_command('demo', stdout=open('nul', 'w'))
+        h = Harness.objects.get(name='Sensor breakout')
+        page = self.go(h.get_absolute_url())
+        expect(page.locator('a[href="?pdf=1"]')).to_have_text('⬇ PDF')
+        page = self.go(h.get_absolute_url() + '?pdf=1&noprint=1')
+        expect(page).to_have_title(re.compile(rf'^{h.number} Sensor breakout'))      # (the PDF's name)
+        expect(page.locator('html[data-drawn]')).to_have_count(1)
+        expect(page.locator('#pinout-draw svg g[data-pin]').first).to_be_attached()   # the pinout drawn
+        expect(page.locator('table.print-list').first).to_contain_text('P1 pin 17 (Shield)')
+        page.emulate_media(media='print')
+        self.assertGreater(len(page.pdf(prefer_css_page_size=True)), 10000)
