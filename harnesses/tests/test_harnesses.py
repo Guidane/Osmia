@@ -588,3 +588,77 @@ class StripedColourTests(TestCase):
 def get_user_model_admin():
     from django.contrib.auth import get_user_model
     return get_user_model().objects.filter(is_superuser=True).first() or get_user_model().objects.create_superuser('x', 'x@example.com', 'pw')
+
+
+class SignalColourTests(HarnessBase):
+    """Signal colours (the harness list's popup): a wire given a signal takes its colour (PWR red, GND black, TX+ white,
+    TX- blue, …), when it has no colour of its own; a wire lead keeps its lead's."""
+    def draw(self, **fields):
+        return self.client.post(reverse('harnesses:pinout_draw', args=[self.harness.pk]), fields)
+
+    def test_the_six_to_start_with_and_saved_all_or_nothing(self):
+        from harnesses.models import SignalColour
+        self.assertEqual(dict(SignalColour.objects.values_list('signal', 'colour')),
+                         {'PWR': 'red', 'GND': 'black', 'TX+': 'white', 'TX-': 'blue', 'RX+': 'white', 'RX-': 'blue'})
+        self.assertContains(self.client.get(reverse('harnesses:list')), 'Signal colours')
+        url = reverse('harnesses:signal_colours')
+        page = self.client.post(url, {'signal': ['PWR', 'pwr', 'SCL'], 'colour': ['red', 'blue', 'nonsense']}, follow=True)
+        self.assertContains(page, 'Signal colours are not saved')
+        self.assertEqual(SignalColour.objects.count(), 6)                                     # nothing changed
+        self.client.post(url, {'signal': ['PWR', '+24 V', ' ', 'CAN H'], 'colour': ['red', 'orange', '', 'white/green']})
+        self.assertEqual(dict(SignalColour.objects.values_list('signal', 'colour')), {'PWR': 'red', '+24 V': 'orange', 'CAN H': 'white/green'})
+        self.assertEqual(SignalColour.of('can h'), 'white/green')
+        self.assertEqual(SignalColour.of('+24V'), 'orange')                                   # (spaces not minded)
+
+    def test_a_wire_given_a_signal_takes_its_colour_unless_it_has_its_own(self):
+        wire = self.connect('1', '1')
+        self.draw(action='signal', wire=wire.pk, signal='PWR')
+        wire.refresh_from_db()
+        self.assertEqual(wire.colour, 'red')
+        self.draw(action='signal', wire=wire.pk, signal='GND')                               # the signal's colour follows it
+        wire.refresh_from_db()
+        self.assertEqual(wire.colour, 'black')
+        self.draw(action='colour', wire=wire.pk, colour='green/yellow')                      # its own colour
+        self.draw(action='signal', wire=wire.pk, signal='TX-')
+        wire.refresh_from_db()
+        self.assertEqual(wire.colour, 'green/yellow')                                         # kept
+        self.draw(action='signal', wire=wire.pk, signal='SCL')                               # no colour for it: as it was
+        wire.refresh_from_db()
+        self.assertEqual(wire.colour, 'green/yellow')
+
+    def test_the_table_gives_a_wire_without_a_colour_its_signals(self):
+        self.client.post(reverse('harnesses:pinout', args=[self.harness.pk]), {
+            'r0_seen': 1, 'r0_from_end': self.p1.pk, 'r0_from_pin': '1', 'r0_to_end': self.p2.pk, 'r0_to_pin': '1', 'r0_signal': 'rx+',
+            'r1_seen': 1, 'r1_from_end': self.p1.pk, 'r1_from_pin': '2', 'r1_to_end': self.p2.pk, 'r1_to_pin': '2', 'r1_signal': 'GND',
+            'r1_colour': 'brown'})
+        wires = {w.from_pin: w.colour for w in self.harness.wires.all()}
+        self.assertEqual(wires, {'1': 'white', '2': 'brown'})
+
+    def test_a_wire_lead_keeps_its_leads_colour(self):
+        from inventory.faces import start
+        from inventory.models import Family
+        tail = Family.objects.create(name='Pigtail 3', face=dict(start('row', 3), leads={'1': 'brown', '2': 'green', '3': 'violet'}))
+        p3 = HarnessEnd(harness=self.harness, designator='P3', position=2)
+        p3.used = tail
+        p3.save()
+        self.draw(action='add', from_end=p3.pk, from_pin='1', to_end=self.p1.pk, to_pin='4')
+        wire = Wire.objects.get(from_end=p3)
+        self.draw(action='signal', wire=wire.pk, signal='PWR')
+        wire.refresh_from_db()
+        self.assertEqual((wire.signal, wire.colour), ('PWR', 'brown'))
+
+    def test_said_in_the_harness_format_and_the_ai_instructions_and_followed_by_imports(self):
+        from harnesses.models import SignalColour
+        from harnesses.transfer import import_harness
+        SignalColour.objects.create(signal='CAN H', colour='white/green')
+        fmt = self.client.get(reverse('harnesses:format')).content.decode()
+        self.assertIn("takes that signal's colour from Osmia's Signal colours", fmt)
+        self.assertIn('`CAN H`: white/green', fmt)                                            # this Osmia's
+        self.assertIn('`PWR`: red', fmt)
+        ai = self.client.get(reverse('web:ai_instructions')).content.decode()
+        self.assertIn('`CAN H`: white/green', ai)
+        self.assertIn('only fill in a colour that is left out', ai)
+        harness, _ = import_harness({'name': 'Imported', 'connectors': [{'designator': 'P1'}, {'designator': 'P2'}], 'wires': [
+            {'from': 'P1', 'from_pin': '1', 'to': 'P2', 'to_pin': '1', 'signal': 'can h'},
+            {'from': 'P1', 'from_pin': '2', 'to': 'P2', 'to_pin': '2', 'signal': 'GND', 'colour': 'brown'}]}, None)
+        self.assertEqual({w.from_pin: w.colour for w in harness.wires.all()}, {'1': 'white/green', '2': 'brown'})

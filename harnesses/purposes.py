@@ -37,3 +37,12 @@ def tree():
         else:
             out.append({'name': name, 'depth': 0, 'groups': [[name, below]]})
     return out
+
+
+def flat():
+    """Every group of labels: (its name, its labels)."""
+    for name, below in PURPOSES:
+        if below and isinstance(below[0], tuple):
+            yield from below
+        else:
+            yield name, below

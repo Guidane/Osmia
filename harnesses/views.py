@@ -27,8 +27,8 @@ from web.templatetags.osmia import qty
 from . import purposes
 from web.forms import initial_for
 
-from .models import (BASE_COLOURS, COLOURS, SET_TYPES, Harness, HarnessEnd, HarnessItem, HarnessMark, HarnessSplice, HarnessVersion, Wire,
-                     lead_colours, parts_of, wire_colour)
+from .models import (BASE_COLOURS, COLOURS, SET_TYPES, Harness, HarnessEnd, HarnessItem, HarnessMark, HarnessSplice, HarnessVersion,
+                     SignalColour, Wire, lead_colours, parts_of, take_signal_colour, wire_colour)
 
 
 class HarnessForm(forms.ModelForm):
@@ -74,8 +74,40 @@ def harness_list(request):
     return render(request, 'harnesses/list.html', {
         'setups': setups, 'harnesses': found, 'setup': setup, 'work': work, 'tree': tree, 'q': q, 'status': status,
         'statuses': Harness.Status.choices, 'every': Harness.objects.count(), 'picked': picked,
-        'alone': alone, 'n_alone': counts.get(None, 0),
+        'alone': alone, 'n_alone': counts.get(None, 0), 'signal_colours': SignalColour.objects.all(),
+        'purpose_labels': sorted({label for _, group in purposes.flat() for label in group}),
         'brief': _brief(picked) if picked else None})
+
+
+@login_required
+@require_POST
+def signal_colours(request):
+    """The harness list's Signal colours popup saved: each signal (PWR, GND, TX+, …) with the colour a wire takes when it
+    is given it. All or nothing: a colour that isn't one, or a signal twice, and nothing changes."""
+    signals, colours = request.POST.getlist('signal'), request.POST.getlist('colour')
+    rows, seen, wrong = [], set(), []
+    for signal, colour in zip(signals, colours):
+        signal = ' '.join(signal.split())[:100]
+        if not signal and not colour.strip():
+            continue
+        key = ''.join(signal.split()).upper()
+        if not signal:
+            wrong.append(f'"{colour}" is for no signal.')
+        elif key in seen:
+            wrong.append(f'{signal} is there twice.')
+        elif not wire_colour(colour):
+            wrong.append(f'{signal}: give it a colour.')
+        seen.add(key)
+        rows.append((signal, wire_colour(colour)))
+    if wrong:
+        messages.error(request, 'Signal colours are not saved: ' + ' '.join(wrong))
+    else:
+        with transaction.atomic():
+            SignalColour.objects.all().delete()
+            SignalColour.objects.bulk_create(SignalColour(signal=s, colour=c) for s, c in rows)
+        messages.success(request, f'Signal colours saved ({len(rows)}): a wire given one of these signals takes its colour.')
+    back = request.POST.get('next', '')
+    return redirect(back if back.startswith('/') and not back.startswith('//') else 'harnesses:list')
 
 
 def _brief(harness):
@@ -582,7 +614,8 @@ def pinout_draw(request, pk):
                 else:
                     if wire.from_end_id == wire.to_end_id and wire.to_signal in ('', purposes.mate(wire.signal)):
                         wire.to_signal = purposes.mate(value)
-                    wire.signal = value
+                    old, wire.signal = wire.signal, value
+                    take_signal_colour(wire, old)
                 wire.save()
             elif action == 'gauge':   # a bare number is taken as AWG
                 value = ' '.join(post.get('gauge', '').split())
@@ -728,6 +761,8 @@ def pinout(request, pk):
         if cells['colour'] and not wire.colour:
             raise ValidationError(f'Row {row}: "{cells["colour"]}" is not a colour: a base colour ({", ".join(BASE_COLOURS)}), '
                                   'maybe with one or two stripes: white/red, white/blue/red.')
+        if not wire.colour:   # none given: its signal's (Signal colours)
+            take_signal_colour(wire)
         wire.length, wire.used = _number(cells['length'], row, 'length'), _definition(cells['definition'], row)
         wire.save()
     return _edit(request, item, 'The pinout', columns, records, lambda w: {

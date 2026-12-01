@@ -8,6 +8,7 @@ urlpatterns = [
     path('', views.harness_list, name='list'),
     path('new/', views.harness_form, name='new'),
     path('import/', views.harness_import, name='import'),
+    path('signal-colours/', views.signal_colours, name='signal_colours'),
     path('import/format/', views.harness_format, name='format'),
     path('<int:pk>/', views.harness, name='harness'),
     path('<int:pk>/brief/', views.harness_brief, name='brief'),

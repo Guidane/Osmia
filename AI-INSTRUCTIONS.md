@@ -70,6 +70,8 @@ Screenshots of an older Osmia may use older names. Use the names of this file.
   dashed rounded box with a name tag on top ("Channel 1") is a group. A pointed box "Splice 1" is a splice: several
   wires on one contact (give each of those wires from the same contact). "2 wires · J1, J2" says where a splice's
   wires go.
+  Give each wire the colour it is drawn in. Osmia's Signal colours (PWR red, GND black, …: see `colour` in the
+  harness file) only fill in a colour that is left out.
 - **A device page**: its connectors (designator, name, family) and each connector's pins (number, signal, set, set
   type, group).
 - **A setup diagram**: devices as boxes (each with a key, e.g. D1, and a device), harnesses as lines between them,
@@ -322,7 +324,10 @@ One entry per wire, from a contact of a connector to a contact of a connector.
 - `from`, `to`: the connectors' designators. The same one on both: a loopback.
 - `from_pin`, `to_pin`: the contact numbers as printed on the connector ("1", "A", "12").
 - `signal`: what the wire carries ("+24 V", "0 V", "CAN H"). `to_signal`: a loopback's signal at its other end.
-- `colour`: one of `black`, `brown`, `red`, `orange`, `yellow`, `green`, `blue`, `violet`, `grey`, `white`, `green/yellow`.
+- `colour`: one of `black`, `brown`, `red`, `orange`, `yellow`, `green`, `blue`, `violet`, `grey`, `white`, `pink`, `turquoise`, `green/yellow`; or a base colour with one or two stripes round it, as `white/red` or `white/blue/red`.
+  Left out, a wire with a `signal` takes that signal's colour from Osmia's Signal colours (set on the Harnesses page:
+  PWR: red, GND: black, TX+: white, TX-: blue, RX+: white, RX-: blue, to begin with), matched without minding case or spaces; a connector's wire lead keeps its lead's colour.
+  Give `colour` only when the wire really is another colour.
 - `gauge`: "22 AWG", "0.5 mm²". A bare number is taken as AWG.
 - `length`: in mm, a number.
 - `definition`: the item number of the wire it is cut from, when known.
@@ -354,6 +359,8 @@ a set with other splices' stretches (twisted, shielded) and in a group, apart fr
 ```
 
 `bare`, `splice_bare`: in a shielded set, how much of the stretch (mm) is out of the shield at its contact and at the splice.
+`lead`: true on a connector's wire lead (a pigtail's) spliced to its one wire (with several wires it is a splice anyway).
+A lead with no splice goes itself to the contact its wire goes to.
 
 ### bundle
 
@@ -392,4 +399,4 @@ along it, and what is put along it.
 - Counted values (on hand, spent, left, used, received totals) are left out.
 - Below the file: what you left out or were not sure of.
 
-(For Osmia 5.22.0.)
+(For Osmia 5.23.0.)

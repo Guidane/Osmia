@@ -9,7 +9,7 @@ from django.db import transaction
 from inventory.models import Family, definition_or_family
 from inventory.picker import with_gender
 
-from .models import COLOURS, SET_TYPES, Harness, HarnessEnd, HarnessGroup, HarnessItem, HarnessMark, HarnessSplice, Wire
+from .models import COLOURS, SET_TYPES, Harness, HarnessEnd, HarnessGroup, HarnessItem, HarnessMark, HarnessSplice, Wire, signal_colours_text
 
 KIND = 'osmia harness'   # what a file of a harness says it is
 
@@ -60,6 +60,9 @@ One entry per wire, from a contact of a connector to a contact of a connector.
 - `from_pin`, `to_pin`: the contact numbers as printed on the connector ("1", "A", "12").
 - `signal`: what the wire carries ("+24 V", "0 V", "CAN H"). `to_signal`: a loopback's signal at its other end.
 - `colour`: one of COLOURS_HERE; or a base colour with one or two stripes round it, as `white/red` or `white/blue/red`.
+  Left out, a wire with a `signal` takes that signal's colour from Osmia's Signal colours (set on the Harnesses page:
+  SIGNAL_RULES_HERE), matched without minding case or spaces; a connector's wire lead keeps its lead's colour.
+  Give `colour` only when the wire really is another colour.
 - `gauge`: "22 AWG", "0.5 mm²". A bare number is taken as AWG.
 - `length`: in mm, a number.
 - `definition`: the item number of the wire it is cut from, when known.
@@ -129,6 +132,7 @@ def describe():
     text = FORMAT.replace('COLOURS_HERE', ', '.join(f'`{c}`' for c in COLOURS))
     text = text.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
     text = text.replace('KINDS_HERE', ', '.join(f'`{k}`' for k in HarnessMark.Kind.values))
+    text = text.replace('SIGNAL_RULES_HERE', signal_colours_text())
     lines = ['', '## The connector families of this Osmia', '']
     for family in Family.objects.prefetch_related('branches').order_by('name'):
         genders = [b.name for b in family.branches.all()]
@@ -335,6 +339,9 @@ def import_harness(data, setup):
                         from_bare=_number(w.get('from_bare'), where, 'unshielded length'), to_bare=_number(w.get('to_bare'), where, 'unshielded length'))
             if kind == 'Shield' and not wire_set:
                 raise ValidationError(f'{where}: a shield wire is the shield of a set: give its "set".')
+            if not colour:   # none given: its signal's (Signal colours), as when it is drawn
+                from .models import take_signal_colour
+                take_signal_colour(wire)
             wire.used = used(w.get('definition'), f'wire {i}')
             wire.save()
         sets = {}

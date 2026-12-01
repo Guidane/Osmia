@@ -7,7 +7,24 @@
     <select name="setup" aria-label="Setup"><option value="">No setup</option>{% for s in setups %}<option value="{{ s.pk }}"{% if setup.pk == s.pk %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
     <label class="btn">⬆ Import<input type="file" name="file" accept=".json,application/json" hidden data-import-file></label>
     <a class="btn ghost" href="{% url 'harnesses:format' %}">⬇ Format</a></form>
+  <button type="button" class="btn" data-signal-colours-open title="The colour a wire takes when it is given a signal">🎨 Signal colours</button>
   <a class="btn primary" href="{% url 'harnesses:new' %}{% if setup %}?setup={{ setup.pk }}{% endif %}">＋ New harness</a></div>
+<dialog class="finder bare-pop signal-colours" data-signal-colours aria-label="Signal colours">
+  <form method="post" action="{% url 'harnesses:signal_colours' %}">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="finder-head"><h3>Signal colours</h3><span class="spacer"></span><button type="button" class="btn small ghost" data-close title="Close">✕</button></div>
+    <div class="pad">
+      <p class="small muted">A wire given one of these signals takes its colour, in every harness, when it has no colour of its own. A wire lead keeps its lead's colour.</p>
+      <table class="list compact"><thead><tr><th>Signal</th><th>Colour</th><th></th></tr></thead>
+        <tbody data-signal-rows>{% for s in signal_colours %}<tr data-signal-row><td><input name="signal" value="{{ s.signal }}" list="signal-labels" aria-label="Signal" maxlength="100"></td>
+          <td><input type="hidden" name="colour" value="{{ s.colour }}"><span data-colour-button></span></td>
+          <td><button type="button" class="btn small ghost" data-signal-remove title="Take it away">✕</button></td></tr>{% endfor %}</tbody></table>
+      <datalist id="signal-labels">{% for label in purpose_labels %}<option value="{{ label }}">{% endfor %}</datalist>
+      <div class="actions"><button type="button" class="btn small" data-signal-add>＋ Signal</button><span class="spacer"></span>
+        <button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div>
+    </div>
+  </form>
+</dialog>
 
 <div data-param="harness" class="browser harness-browser">
   <nav class="card browser-tree" aria-label="Setups">
@@ -46,6 +63,32 @@
 </div>
 {% endblock %}
 {% block scripts %}<script>
+  (function () {   /* Signal colours: each row a signal and the colour button (the 3-column picker) */
+    var box = document.querySelector('[data-signal-colours]');
+    if (!box) return;
+    var rows = box.querySelector('[data-signal-rows]');
+    function dress(tr) {
+      var input = tr.querySelector('input[name=colour]'), place = tr.querySelector('[data-colour-button]');
+      function show() {
+        place.replaceChildren(WireColours.button(input.value, function (c) { input.value = c || ''; show(); }, 'Colour of ' + (tr.querySelector('input[name=signal]').value || 'the signal')));
+      }
+      show();
+      tr.querySelector('[data-signal-remove]').addEventListener('click', function () { tr.remove(); });
+    }
+    rows.querySelectorAll('[data-signal-row]').forEach(dress);
+    box.querySelector('[data-signal-add]').addEventListener('click', function () {
+      var tr = document.createElement('tr');
+      tr.setAttribute('data-signal-row', '');
+      tr.innerHTML = '<td><input name="signal" list="signal-labels" aria-label="Signal" maxlength="100"></td>' +
+        '<td><input type="hidden" name="colour" value=""><span data-colour-button></span></td>' +
+        '<td><button type="button" class="btn small ghost" data-signal-remove title="Take it away">✕</button></td>';
+      rows.appendChild(tr);
+      dress(tr);
+      tr.querySelector('input[name=signal]').focus();
+    });
+    document.querySelector('[data-signal-colours-open]').addEventListener('click', function () { box.showModal(); });
+    box.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { box.close(); }); });
+  })();
   /* Import: the file picked is sent straight away. */
   document.querySelectorAll('[data-import-file]').forEach(function (input) {
     input.addEventListener('change', function () { if (input.files.length) input.form.submit(); });

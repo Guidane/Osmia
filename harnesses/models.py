@@ -379,3 +379,43 @@ class HarnessVersion(Version):
 
     class Meta(Version.Meta):
         constraints = [models.UniqueConstraint(fields=['harness', 'number'], name='unique_harness_version')]
+
+
+class SignalColour(models.Model):
+    """The colour a wire takes when it is given a signal (PWR: red, GND: black, …), for every harness: set with the
+    harness list's Signal colours. A wire keeps a colour of its own (and a wire lead its lead's)."""
+    signal = models.CharField(max_length=100, unique=True)
+    colour = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ['signal']
+
+    def __str__(self):
+        return f'{self.signal}: {self.colour}'
+
+    @staticmethod
+    def of(signal):
+        """The colour for ``signal`` ('' when none is set), matched without minding case or spaces."""
+        key = ''.join(str(signal or '').split()).upper()
+        if not key:
+            return ''
+        for s, c in SignalColour.objects.values_list('signal', 'colour'):
+            if ''.join(s.split()).upper() == key:
+                return c
+        return ''
+
+
+def take_signal_colour(wire, old_signal=''):
+    """A wire given a signal takes that signal's colour (``SignalColour``), when it has none of its own: no colour yet,
+    or the one its old signal gave it. A wire lead keeps its lead's colour."""
+    if (lead_colours(wire.from_end) or {}).get(wire.from_pin) or (lead_colours(wire.to_end) or {}).get(wire.to_pin):
+        return
+    now = SignalColour.of(wire.signal)
+    if now and (not wire.colour or wire.colour == SignalColour.of(old_signal)):
+        wire.colour = now
+
+
+def signal_colours_text():
+    """The signal colours as the file formats say them: `PWR`: red, `GND`: black, … ('none yet' when there are none)."""
+    rules = [f'`{s.signal}`: {s.colour}' for s in SignalColour.objects.all()]
+    return ', '.join(rules) if rules else 'none yet'

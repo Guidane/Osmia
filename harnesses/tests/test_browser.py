@@ -218,3 +218,27 @@ class PdfTests(BrowserTestCase):
         expect(page.locator('table.print-list').first).to_contain_text('P1 pin 17 (Shield)')
         page.emulate_media(media='print')
         self.assertGreater(len(page.pdf(prefer_css_page_size=True)), 10000)
+
+
+class SignalColourPopupTests(BrowserTestCase):
+    def test_a_signal_given_a_colour_from_the_harness_list(self):
+        from harnesses.models import SignalColour
+        page = self.go('/harnesses/')
+        page.get_by_role('button', name='🎨 Signal colours').click()
+        box = page.locator('[data-signal-colours]')
+        expect(box.locator('[data-signal-row]')).to_have_count(6)
+        expect(box.locator('input[name=signal]').first).to_have_value('GND')                 # (in order: GND, PWR, RX+, …)
+        expect(box.locator('.wc-button').first).to_have_text('black')
+        box.get_by_role('button', name='＋ Signal').click()
+        box.locator('input[name=signal]').last.fill('CAN_H')
+        box.locator('.wc-button').last.click()
+        picker = page.locator('dialog.wc-picker')
+        picker.locator('[data-wc-col="0"] [data-wc=white]').click()
+        picker.locator('[data-wc-col="1"] [data-wc=green]').click()
+        picker.locator('[data-wc-use]').click()
+        expect(box.locator('.wc-button').last).to_have_text('white/green')
+        box.locator('[data-signal-row]').first.locator('[data-signal-remove]').click()       # GND taken away
+        box.get_by_role('button', name='Save').click()
+        self.see('Signal colours saved (6)')
+        self.assertEqual(SignalColour.of('CAN_H'), 'white/green')
+        self.assertEqual(SignalColour.of('GND'), '')

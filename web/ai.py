@@ -75,6 +75,8 @@ Screenshots of an older Osmia may use older names. Use the names of this file.
   dashed rounded box with a name tag on top ("Channel 1") is a group. A pointed box "Splice 1" is a splice: several
   wires on one contact (give each of those wires from the same contact). "2 wires · J1, J2" says where a splice's
   wires go.
+  Give each wire the colour it is drawn in. Osmia's Signal colours (PWR red, GND black, …: see `colour` in the
+  harness file) only fill in a colour that is left out.
 - **A device page**: its connectors (designator, name, family) and each connector's pins (number, signal, set, set
   type, group).
 - **A setup diagram**: devices as boxes (each with a key, e.g. D1, and a device), harnesses as lines between them,
@@ -257,17 +259,18 @@ def _filled(text):
             .replace('COLOURS_HERE', ', '.join(f'`{c}`' for c in COLOURS)))
 
 
-def _formats():
+def _formats(names=True):
     """The device and harness file formats, as their pages describe them (without this Osmia's families)."""
     from devices import transfer as devices
     from harnesses import transfer as harnesses
-    from harnesses.models import COLOURS, SET_TYPES, HarnessMark
+    from harnesses.models import COLOURS, SET_TYPES, HarnessMark, signal_colours_text
     from devices.models import SET_TYPES as PIN_SET_TYPES
     device = devices.FORMAT.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in PIN_SET_TYPES))
     device = device.replace('SIDES_HERE', ', '.join(f'`{s}`' for s in devices.SIDES))
     harness = harnesses.FORMAT.replace('COLOURS_HERE', ', '.join(f'`{c}`' for c in COLOURS))
     harness = harness.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
     harness = harness.replace('KINDS_HERE', ', '.join(f'`{k}`' for k in HarnessMark.Kind.values))
+    harness = harness.replace('SIGNAL_RULES_HERE', signal_colours_text() if names else 'PWR: red, GND: black, TX+: white, TX-: blue, RX+: white, RX-: blue, to begin with')
     for old, new in (('The families this Osmia knows are\n  listed at the end of this file.', 'The families this Osmia knows are\n  listed at the end of this file, when there is such a list.'),):
         device, harness = device.replace(old, new), harness.replace(old, new)
     return _demoted(device.strip()) + '\n\n' + _demoted(harness.strip()) + '\n\n'
@@ -311,7 +314,7 @@ def _names():
 def describe(names=True):
     """The instructions; ``names``: with what this Osmia has (its families, categories, item definitions, ...)."""
     from osmia.version import VERSION
-    text = INTRO + _filled(DATAFILE) + _formats() + CHECKLIST
+    text = INTRO + _filled(DATAFILE) + _formats(names) + CHECKLIST
     text += f'\n(For Osmia {VERSION}.)\n'
     if names:
         text += '\n' + _names()

@@ -785,3 +785,9 @@ dialog.report-dialog textarea { width: 100%; box-sizing: border-box; resize: ver
 .report-list pre { white-space: pre-wrap; font-size: 11px; margin: 4px 0 0; }
 .report-list tr.done { opacity: .6; }
 .report-list tr:target { outline: 2px solid var(--brand); }
+
+/* The harness list's Signal colours popup */
+dialog.signal-colours { min-width: 420px; }
+dialog.signal-colours .actions { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+dialog.signal-colours .actions .spacer { flex: 1; }
+dialog.signal-colours td input[name=signal] { width: 140px; }
