@@ -22,6 +22,7 @@
         {% if picked.used %}<a class="small" href="{{ picked.used.get_absolute_url }}">{{ picked.used }}</a>{% endif %}
         <span class="spacer"></span>
         <a class="btn small" href="{% url 'devices:pins' device.pk picked.pk %}">Pins</a>
+        <form method="post" action="{% url 'devices:connector_duplicate' device.pk picked.pk %}">{% csrf_token %}<button class="btn small" title="Another one like it on this device, with its pins">⧉ Duplicate</button></form>
         <a class="btn small ghost" href="{% url 'devices:connector_edit' device.pk picked.pk %}">Change</a>
         <form method="post" action="{% url 'devices:connector_delete' device.pk picked.pk %}" data-confirm="Archive {{ picked.designator }}, with its pins? (It is kept in the Archive, to restore.)">{% csrf_token %}<button class="btn small ghost" title="Archive">🗄</button></form></div>
       <table class="list compact" data-pins>

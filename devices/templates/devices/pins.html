@@ -4,6 +4,7 @@
 {% block content %}
 <p class="small"><a href="{{ connector.device.get_absolute_url }}?connector={{ connector.pk }}">← {{ connector.device }}</a></p>
 <h1>Pins of {{ connector.designator }} <span class="muted small">{{ connector.name }}</span></h1>
+{% if offered %}<p class="flash">{{ connector.designator }} has no pins yet: the contacts of {{ connector.used }} are filled in below. Save keeps them (give their signals first, or take away a row's number to leave that one out).</p>{% endif %}
 <form method="post" class="card flush" id="pins">{% csrf_token %}
   <table class="list rows-form">
     <tr><th>Pin</th><th>Signal</th><th>Group</th><th>Set</th><th>Set type</th><th>Description</th><th title="Take it away">✕</th></tr>
@@ -17,13 +18,13 @@
       <td><input name="description_{{ p.pk }}" value="{{ p.description }}" aria-label="Description of pin {{ p.number }}"></td>
       <td><input type="checkbox" name="gone_{{ p.pk }}" aria-label="Take pin {{ p.number }} away"></td>
     </tr>{% endfor %}
-    {% for i in new %}<tr class="new">
-      <td><input name="number_new{{ i }}" aria-label="New pin number" class="pin-no" placeholder="New"></td>
-      <td><input name="signal_new{{ i }}" aria-label="Signal"></td>
-      <td><input name="group_new{{ i }}" list="pin-groups" data-group aria-label="Group" class="pin-group"></td>
-      <td><select name="set_new{{ i }}" data-set aria-label="Set"><option value="">—</option>{% for s in sets %}<option>{{ s }}</option>{% endfor %}<option value="+">＋ New set</option></select></td>
-      <td><select name="set_type_new{{ i }}" data-type aria-label="Set type">{% for t in set_types %}<option>{{ t }}</option>{% endfor %}</select></td>
-      <td><input name="description_new{{ i }}" aria-label="Description"></td><td></td>
+    {% for number in new %}<tr class="new">
+      <td><input name="number_new{{ forloop.counter0 }}" value="{{ number }}" aria-label="New pin number" class="pin-no" placeholder="New"></td>
+      <td><input name="signal_new{{ forloop.counter0 }}" aria-label="Signal"></td>
+      <td><input name="group_new{{ forloop.counter0 }}" list="pin-groups" data-group aria-label="Group" class="pin-group"></td>
+      <td><select name="set_new{{ forloop.counter0 }}" data-set aria-label="Set"><option value="">—</option>{% for s in sets %}<option>{{ s }}</option>{% endfor %}<option value="+">＋ New set</option></select></td>
+      <td><select name="set_type_new{{ forloop.counter0 }}" data-type aria-label="Set type">{% for t in set_types %}<option>{{ t }}</option>{% endfor %}</select></td>
+      <td><input name="description_new{{ forloop.counter0 }}" aria-label="Description"></td><td></td>
     </tr>{% endfor %}
   </table>
   <datalist id="pin-groups">{% for g in groups %}<option value="{{ g }}">{% endfor %}</datalist>

@@ -62,7 +62,8 @@ Only `number` and `name` are needed; everything else may be left out.
   item number of an exact part. Pin: the connector has pins; socket: it has sockets. The families this Osmia knows are
   listed at the end of this file. Leave it out when unknown: the device is still made, without the connector's face.
 - `side`: where it sits on the device as drawn: one of SIDES_HERE. Leave it out to let Osmia place it.
-- `pins`: its contacts that are used (or all of them).
+- `pins`: its contacts that are used (or all of them). Left out (or empty): a pin for each contact of its `family`,
+  numbered as on the family's face, without signals.
 
 ## pins
 
@@ -157,6 +158,9 @@ def import_device(data):
             pins = c.get('pins') or []
             if not isinstance(pins, list):
                 raise ValidationError(f'Connector {designator}: its "pins" are a list.')
+            if not pins:   # none given: a pin for each contact of its family's face
+                from inventory.faces import contact_numbers
+                pins = contact_numbers(connector.used)
             for j, p in enumerate(pins, 1):
                 if not isinstance(p, dict):
                     p = {'number': p}   # (just its numbers)

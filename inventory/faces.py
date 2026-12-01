@@ -384,3 +384,11 @@ def drawn(found, numbers):
     y = face['h'] + R + 6
     return dict(face, h=y + R + MARGIN, contacts=face['contacts'] + [[p, MARGIN + R + i * PITCH, y] for i, p in enumerate(extra)],
                 below=face['h'], w=max(face['w'], 2 * (MARGIN + R) + (len(extra) - 1) * PITCH))
+
+
+def contact_numbers(found):
+    """The contact numbers on the face of ``found`` (an item definition, a family or a gender), in their natural order:
+    [] when it has no face."""
+    from devices.models import pin_order
+    face = face_of(found)
+    return sorted({str(c[0]) for c in face['contacts']}, key=pin_order) if face else []

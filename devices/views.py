@@ -224,6 +224,27 @@ def free_designator(device, wanted):
     return f'{stem}{n}'[:30]
 
 
+def _copy_connector(source, device):
+    """``source`` copied onto ``device`` with its pins, under its designator (else the next free one: J2, J3, …)."""
+    made = Connector.objects.create(device=device, designator=free_designator(device, source.designator), name=source.name,
+                                    definition=source.definition, family=source.family, branch=source.branch,
+                                    position=device.connectors.count())
+    Pin.objects.bulk_create(Pin(connector=made, number=p.number, signal=p.signal, wire_set=p.wire_set, set_type=p.set_type,
+                                wire_group=p.wire_group, description=p.description) for p in source.pins.all())
+    return made
+
+
+@login_required
+@require_POST
+def connector_duplicate(request, pk, connector):
+    """A connector of the device once more (another J1 for a second bus), with its pins: as the next free designator."""
+    source = get_object_or_404(Connector, pk=connector, device_id=pk)
+    with transaction.atomic():
+        made = _copy_connector(source, source.device)
+    messages.success(request, f'{source.designator} is duplicated as {made.designator}, with its pins.')
+    return redirect(f'{source.device.get_absolute_url()}?connector={made.pk}')
+
+
 @login_required
 def connectors_copy(request, pk):
     """Connectors of other devices, picked from a tree (device, then its connectors), copied here with their pins."""
@@ -232,10 +253,7 @@ def connectors_copy(request, pk):
         copied = []
         with transaction.atomic():
             for source in Connector.objects.filter(pk__in=request.POST.getlist('connector')).exclude(device=item).prefetch_related('pins'):
-                made = Connector.objects.create(device=item, designator=free_designator(item, source.designator), name=source.name,
-                                                definition=source.definition, family=source.family, branch=source.branch, position=item.connectors.count())
-                Pin.objects.bulk_create(Pin(connector=made, number=p.number, signal=p.signal, wire_set=p.wire_set, set_type=p.set_type, wire_group=p.wire_group,
-                                            description=p.description) for p in source.pins.all())
+                made = _copy_connector(source, item)
                 copied.append(made.designator if made.designator == source.designator else f'{source.designator} (as {made.designator})')
         messages.success(request, f'Copied: {", ".join(copied)}.' if copied else 'Nothing was picked.')
         return redirect(item)
@@ -306,7 +324,10 @@ def pins(request, pk, connector):
             return redirect(request.path)
         messages.success(request, f'The pins of {item} are saved.')
         return redirect(f'{item.device.get_absolute_url()}?connector={item.pk}')
-    return render(request, 'devices/pins.html', {'connector': item, 'pins': rows, 'new': range(5), 'set_types': SET_TYPES,
+    from inventory.faces import contact_numbers
+    numbered = contact_numbers(item.used) if not rows else []   # none yet (made without them): its family's contacts offered
+    new = numbered + [''] * 5
+    return render(request, 'devices/pins.html', {'connector': item, 'pins': rows, 'new': new, 'offered': bool(numbered), 'set_types': SET_TYPES,
                                                  'groups': sorted(set(Pin.objects.filter(connector__device=item.device).exclude(wire_group='')
                                                                       .values_list('wire_group', flat=True)), key=pin_order),
                                                  'sets': sorted({p.wire_set for p in rows if p.wire_set}, key=pin_order)})

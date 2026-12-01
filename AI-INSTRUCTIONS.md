@@ -267,7 +267,8 @@ Only `number` and `name` are needed; everything else may be left out.
   item number of an exact part. Pin: the connector has pins; socket: it has sockets. The families this Osmia knows are
   listed at the end of this file, when there is such a list. Leave it out when unknown: the device is still made, without the connector's face.
 - `side`: where it sits on the device as drawn: one of `top`, `right`, `bottom`, `left`. Leave it out to let Osmia place it.
-- `pins`: its contacts that are used (or all of them).
+- `pins`: its contacts that are used (or all of them). Left out (or empty): a pin for each contact of its `family`,
+  numbered as on the family's face, without signals.
 
 ### pins
 

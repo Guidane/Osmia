@@ -215,3 +215,54 @@ class DeviceTransferTests(DeviceBase):
             self.client.post(reverse('devices:import'), {'file': self.file(data)})
         self.assertEqual(Device.objects.count(), before)
         self.assertContains(self.client.get(reverse('devices:format')), 'set_type')
+
+
+class PinsFromTheFaceTests(DeviceBase):
+    """A connector with a family but no pins (imported so, or made so): its family's contact numbers. An imported one
+    gets a pin for each; its Pins page offers them to save."""
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from inventory.faces import start
+        from inventory.models import Family
+        cls.row4 = Family.objects.create(name='Row 4', face=start('row', 4))
+
+    def test_imported_without_pins_a_pin_for_each_contact(self):
+        from devices.transfer import import_device
+        device, _ = import_device({'kind': 'osmia device', 'number': 'IMP-1', 'name': 'Imported',
+                                   'connectors': [{'designator': 'J1', 'family': 'Row 4'},
+                                                  {'designator': 'J2', 'family': 'Row 4', 'pins': [{'number': '2', 'signal': 'GND'}]},
+                                                  {'designator': 'J3'}]})
+        pins = {c.designator: [p.number for p in c.ordered_pins()] for c in device.connectors.all()}
+        self.assertEqual(pins, {'J1': ['1', '2', '3', '4'], 'J2': ['2'], 'J3': []})   # those given: only those
+        self.assertIn('Left out (or empty): a pin for each contact of its `family`',
+                      self.client.get(reverse('devices:format')).content.decode())
+
+    def test_the_pins_page_of_a_connector_without_pins_offers_its_contacts(self):
+        bare = Connector.objects.create(device=self.controller, designator='J9', family=self.row4)
+        url = reverse('devices:pins', args=[self.controller.pk, bare.pk])
+        page = self.client.get(url)
+        self.assertContains(page, 'has no pins yet')
+        for n in '1234':
+            self.assertContains(page, f'name="number_new{int(n) - 1}" value="{n}"')
+        self.client.post(url, {'new': '9', 'number_new0': '1', 'signal_new0': 'PWR', 'number_new1': '', 'number_new2': '3', 'number_new3': '4'})
+        self.assertEqual([(p.number, p.signal) for p in bare.ordered_pins()], [('1', 'PWR'), ('3', ''), ('4', '')])
+        self.assertNotContains(self.client.get(url), 'has no pins yet')                       # (it has pins now)
+        self.assertNotContains(self.client.get(reverse('devices:pins', args=[self.controller.pk, self.j1.pk])), 'has no pins yet')
+
+
+class DuplicateConnectorTests(DeviceBase):
+    def test_a_connector_duplicated_on_its_device_with_its_pins(self):
+        page = self.client.get(self.controller.get_absolute_url() + f'?connector={self.j1.pk}')
+        url = reverse('devices:connector_duplicate', args=[self.controller.pk, self.j1.pk])
+        self.assertContains(page, url)
+        Pin.objects.filter(connector=self.j1, number='6').update(wire_set='CAN', set_type='Twisted', wire_group='Bus')
+        response = self.client.post(url)
+        made = Connector.objects.get(device=self.controller, designator='J2')
+        self.assertRedirects(response, self.controller.get_absolute_url() + f'?connector={made.pk}')
+        self.assertEqual((made.name, made.definition), (self.j1.name, self.j1.definition))
+        self.assertEqual([(p.number, p.signal, p.wire_set, p.set_type, p.wire_group) for p in made.ordered_pins()],
+                         [(p.number, p.signal, p.wire_set, p.set_type, p.wire_group) for p in self.j1.ordered_pins()])
+        self.client.post(url)
+        self.assertTrue(Connector.objects.filter(device=self.controller, designator='J3').exists())   # the next free one
+        self.assertEqual(self.client.get(url).status_code, 405)                                       # (only sent)
