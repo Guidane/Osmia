@@ -182,7 +182,7 @@
       var rows = data.wires.map(function (w) {
         var flip = side[w.from] === 'right' && side[w.to] === 'left', loop = w.from === w.to;
         var from = { end: w.from, pin: w.from_pin }, to = { end: w.to, pin: w.to_pin };
-        return { w: w, a: flip ? to : from, b: flip ? from : to, same: side[w.from] === side[w.to], loopback: loop,
+        return { w: w, flip: flip, a: flip ? to : from, b: flip ? from : to, same: side[w.from] === side[w.to], loopback: loop,
                  bare: [flip ? w.to_bare : w.from_bare, flip ? w.from_bare : w.to_bare],   // out of its shield, left and right
                  bareAt: [{ wire: w.id, at: flip ? 'to' : 'from' }, { wire: w.id, at: flip ? 'from' : 'to' }] };
       });
@@ -517,11 +517,15 @@
         return Math.max((long || label.length * 6.6) + 10, 24) + 4;
       }
       var reach = { left: 0, right: 0 }, BOX = 76;   // editing: a box's width (and its gap)
+      function labelOf(r, left) {   // what a wire carries at that end: its signal at its own end, at the other its
+        var w = r.w;                 // to_signal, else what its signal expects there (the Signals page's: TX: RX)
+        return (left !== !!r.flip) ? w.signal || '' : w.signal || w.to_signal ? w.to_label || '' : '';
+      }
       function tagsOf(r, left) {   // how far a row's tags (editing: its boxes) reach on that side
-        if (editing) return left ? 2 * BOX : 0;
-        var w = r.w, sp = spliceOf(r, left), spliced = sp || spliceOf(r, !left), n = 0;
+        if (editing) return left ? 2 * BOX : !r.loop && !spliceOf(r, false) ? BOX : 0;   // (right: its label at that end)
+        var w = r.w, sp = spliceOf(r, left), spliced = sp || spliceOf(r, !left), n = 0, label = labelOf(r, left);
         if (w.gauge && (left || spliced)) n += measure(w.gauge, 'pd-gauge');
-        if (left && w.signal) n += measure(w.signal, 'pd-label');
+        if (label && (left || !sp)) n += measure(label, 'pd-label');
         if (sp && w.length) n += measure(w.length + ' mm', 'pd-length');
         return n;
       }
@@ -781,7 +785,12 @@
           var gauge = w.gauge && (s[0] === 'left' || spliced || r.loop) && (s[2] === s[3] || sp), length = sp && w.length;
           if (gauge) at = tag(at, r.y, w.gauge, dir, 'pd-gauge', w.id);
           if (gauge) r.tagEnd[s[0]] = at;
-          if (w.signal && s[0] === (r.loop ? (r.loop.L ? 'left' : 'right') : 'left')) r.tagEnd[s[0]] = at = tag(at, r.y, w.signal, dir, 'pd-label', w.id);
+          if (r.loop) {
+            if (w.signal && s[0] === (r.loop.L ? 'left' : 'right')) r.tagEnd[s[0]] = at = tag(at, r.y, w.signal, dir, 'pd-label', w.id);
+          } else {   // its signal at both its ends: TX at one, RX at the other (not on a splice's side: its own row says it)
+            var label = labelOf(r, s[0] === 'left');
+            if (label && (s[0] === 'left' || !sp)) r.tagEnd[s[0]] = at = tag(at, r.y, label, dir, 'pd-label', w.id);
+          }
           if (length) r.tagEnd[s[0]] = tag(at, r.y, w.length + ' mm', dir, 'pd-length', w.id);
         });
         if (r.stub) {   // a splice's own row: how many wires to which connectors, just before it
@@ -1064,7 +1073,19 @@
           var gauge = html('input', { type: 'text', 'aria-label': 'Gauge', placeholder: 'AWG', list: 'pd-gauges', class: 'pd-gauge-input', 'data-wire-gauge': w.id }, spot(at.gauge, r.y, BOX - 4));
           gauge.value = w.gauge || '';
           gauge.addEventListener('change', function () { post({ action: 'gauge', wire: w.id, gauge: gauge.value }); });
-          labelButton(spot(at.purpose, r.y, BOX - 4), w.signal, '');
+          var nearLeft = dir > 0, nearFrom = nearLeft !== !!r.flip;   // (the end its tools are at: its own, or the other)
+          labelButton(spot(at.purpose, r.y, BOX - 4), nearFrom ? w.signal : w.to_signal, nearFrom ? '' : 'to');
+          if (!r.loop && !spliceOf(r, !nearLeft)) {   // at its other end: what it carries there (its mate, as the Signals
+            var far = nearLeft ? r.bx - 6 : r.ax + 6, farFo = el('foreignObject', { x: nearLeft ? far - (BOX - 4) : far, y: r.y - 12, width: BOX - 4, height: 26 }, tools);
+            var farBox = html('div', { class: 'pd-tools' + (nearLeft ? ' end' : '') }, farFo), farValue = nearFrom ? w.to_signal : w.signal;
+            var fb = html('button', { type: 'button', class: 'btn small pd-label-pick' + (farValue ? '' : ' muted'), 'aria-label': 'Purpose at the other end',
+                                     'data-wire-signal-far': w.id }, farBox);   // page has it, when it has none of its own)
+            fb.textContent = farValue || (nearFrom ? w.to_label : '') || 'Label';
+            fb.title = farValue ? '' : 'As the Signals page has it: what ' + (w.signal || 'its signal') + ' expects';
+            fb.addEventListener('click', function () {
+              purposePicker(farValue, function (v) { post({ action: 'signal', wire: w.id, signal: v, end: nearFrom ? 'to' : 'from' }); });
+            });
+          }
           if (r.loop) {   // a loopback coming back: its gauge, and a purpose of its own
             var tag0 = r.loop.edge + dir * 6;
             if (w.gauge) {

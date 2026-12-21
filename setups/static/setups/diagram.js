@@ -188,10 +188,11 @@
 
     function match(a, b) {   // the wires between two connectors: [pin of a, pin of b, signal, set] by signal, else by number
       var taken = {}, out = [];
-      var name = function (p) { return (p[1] || '').trim().toLowerCase(); };
+      var name = function (p) { return (p[1] || '').replace(/\s+/g, '').toUpperCase(); };
+      var mate = function (n) { return ((data.mates || {})[n] || n).replace(/\s+/g, '').toUpperCase(); };   // TX: RX (Signals)
       a.pins.forEach(function (pa) {
         var free = b.pins.filter(function (pb) { return !taken[pb[0]]; });
-        var pb = name(pa) && free.find(function (p) { return name(p) === name(pa); });
+        var pb = name(pa) && free.find(function (p) { return name(p) === mate(name(pa)); });
         if (!pb) pb = free.find(function (p) { return p[0] === pa[0] && (!name(pa) || !name(p)); });
         if (!pb) return;
         taken[pb[0]] = true;

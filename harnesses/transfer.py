@@ -58,10 +58,13 @@ One entry per wire, from a contact of a connector to a contact of a connector.
 
 - `from`, `to`: the connectors' designators. The same one on both: a loopback.
 - `from_pin`, `to_pin`: the contact numbers as printed on the connector ("1", "A", "12").
-- `signal`: what the wire carries, in Osmia's signal names as for a device's pins: SIGNAL_NAMES_HERE (a signal none of
-  these is: as its drawing names it). `to_signal`: a loopback's signal at its other end.
+- `signal`: what the wire carries at its `from` end, in Osmia's signal names as for a device's pins: SIGNAL_NAMES_HERE
+  (a signal none of these is: as its drawing names it).
+- `to_signal`: what it carries at its `to` end, only when that is not what its signal expects there. Osmia's signal
+  mates (its Signals page): SIGNAL_MATES_HERE; said one way, the other way follows (RX expects TX); a signal with none
+  expects itself (PWR at both ends). A drawing showing TX at one end and RX at the other: `signal` TX, no `to_signal`.
 - `colour`: one of COLOURS_HERE; or a base colour with one or two stripes round it, as `white/red` or `white/blue/red`.
-  Left out, a wire with a `signal` takes that signal's colour from Osmia's Signal colours (set on the Harnesses page:
+  Left out, a wire with a `signal` takes that signal's colour from Osmia's Signals page (
   SIGNAL_RULES_HERE), matched without minding case or spaces; a connector's wire lead keeps its lead's colour.
   Give `colour` only when the wire really is another colour.
 - `gauge`: "22 AWG", "0.5 mm²". A bare number is taken as AWG.
@@ -136,6 +139,8 @@ def describe():
     text = text.replace('SIGNAL_RULES_HERE', signal_colours_text())
     from devices.transfer import signal_names
     text = text.replace('SIGNAL_NAMES_HERE', signal_names())
+    from .models import signal_mates_text
+    text = text.replace('SIGNAL_MATES_HERE', signal_mates_text())
     lines = ['', '## The connector families of this Osmia', '']
     for family in Family.objects.prefetch_related('branches').order_by('name'):
         genders = [b.name for b in family.branches.all()]

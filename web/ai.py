@@ -271,6 +271,9 @@ def _formats(names=True):
     device = device.replace('SIDES_HERE', ', '.join(f'`{s}`' for s in devices.SIDES))
     device = device.replace('SIGNAL_NAMES_HERE', devices.signal_names())
     harness = harnesses.FORMAT.replace('SIGNAL_NAMES_HERE', devices.signal_names())
+    from harnesses.models import signal_mates_text
+    device = device.replace('SIGNAL_MATES_HERE', signal_mates_text())
+    harness = harness.replace('SIGNAL_MATES_HERE', signal_mates_text())
     harness = harness.replace('COLOURS_HERE', ', '.join(f'`{c}`' for c in COLOURS))
     harness = harness.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
     harness = harness.replace('KINDS_HERE', ', '.join(f'`{k}`' for k in HarnessMark.Kind.values))

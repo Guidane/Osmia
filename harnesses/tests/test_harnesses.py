@@ -95,7 +95,7 @@ class PinoutTests(HarnessBase):
         self.p2.used = None
         self.p2.save()
         self.assertEqual(self.client.get(reverse('harnesses:harness', args=[self.harness.pk])).context['drawing']['ends'][1]['face']['shape'], 'rect')
-        self.assertIn({'id': Wire.objects.get().pk, 'from': self.p1.pk, 'from_pin': '6', 'to': self.p2.pk, 'to_pin': '2', 'signal': '', 'to_signal': '', 'group': '', 'set': 'CAN', 'type': 'Twisted', 'gauge': '', 'length': '',
+        self.assertIn({'id': Wire.objects.get().pk, 'from': self.p1.pk, 'from_pin': '6', 'to': self.p2.pk, 'to_pin': '2', 'signal': '', 'to_signal': '', 'to_label': '', 'group': '', 'set': 'CAN', 'type': 'Twisted', 'gauge': '', 'length': '',
                        'colour': '', 'from_bare': '', 'to_bare': '', 'what': ''}, page.context['drawing']['wires'])
 
     def test_a_shield_joined_on_one_side_or_both(self):
@@ -591,24 +591,42 @@ def get_user_model_admin():
 
 
 class SignalColourTests(HarnessBase):
-    """Signal colours (the harness list's popup): a wire given a signal takes its colour (PWR red, GND black, TX+ white,
-    TX- blue, …), when it has no colour of its own; a wire lead keeps its lead's."""
+    """The Signals page (Design › Signals): the signal list in groups, each signal what it expects at a wire's other end
+    (said one way, both ways) and its colour; a wire given a signal takes its colour (PWR red, GND black, TX+ white, TX-
+    blue, …), when it has no colour of its own; a wire lead keeps its lead's."""
     def draw(self, **fields):
         return self.client.post(reverse('harnesses:pinout_draw', args=[self.harness.pk]), fields)
 
-    def test_the_six_to_start_with_and_saved_all_or_nothing(self):
-        from harnesses.models import SignalColour
-        self.assertEqual(dict(SignalColour.objects.values_list('signal', 'colour')),
+    def test_the_list_to_start_with_and_saved_all_or_nothing(self):
+        import json
+        from harnesses.models import Signal, colour_of, mate_of
+        self.assertEqual({s.name: s.colour for s in Signal.objects.exclude(colour='')},
                          {'PWR': 'red', 'GND': 'black', 'TX+': 'white', 'TX-': 'blue', 'RX+': 'white', 'RX-': 'blue'})
-        self.assertContains(self.client.get(reverse('harnesses:list')), 'Signal colours')
-        url = reverse('harnesses:signal_colours')
-        page = self.client.post(url, {'signal': ['PWR', 'pwr', 'SCL'], 'colour': ['red', 'blue', 'nonsense']}, follow=True)
-        self.assertContains(page, 'Signal colours are not saved')
-        self.assertEqual(SignalColour.objects.count(), 6)                                     # nothing changed
-        self.client.post(url, {'signal': ['PWR', '+24 V', ' ', 'CAN H'], 'colour': ['red', 'orange', '', 'white/green']})
-        self.assertEqual(dict(SignalColour.objects.values_list('signal', 'colour')), {'PWR': 'red', '+24 V': 'orange', 'CAN H': 'white/green'})
-        self.assertEqual(SignalColour.of('can h'), 'white/green')
-        self.assertEqual(SignalColour.of('+24V'), 'orange')                                   # (spaces not minded)
+        self.assertEqual((mate_of('TX'), mate_of('rx'), mate_of('PWR'), mate_of('Sensor 3')), ('RX', 'TX', 'PWR', 'Sensor 3'))
+        self.assertContains(self.client.get(reverse('harnesses:list')), reverse('harnesses:signals'))
+        page = self.client.get(reverse('harnesses:signals'))
+        self.assertContains(page, 'Expects at the other end')
+        self.assertContains(page, 'value="CAN_H"')
+        url = reverse('harnesses:signals')
+        bad = {'groups': [{'key': 'g', 'name': 'Mine', 'parent': ''}], 'signals': [
+            {'name': 'PWR', 'group': 'g', 'colour': 'red'}, {'name': 'pwr', 'group': 'g'}, {'name': 'X', 'group': 'g', 'expects': 'Nope'},
+            {'name': 'Y', 'group': 'g', 'colour': 'nonsense'}]}
+        page = self.client.post(url, {'data': json.dumps(bad)}, follow=True)
+        self.assertContains(page, 'Nothing was changed')
+        self.assertContains(page, 'pwr is there twice.')
+        self.assertContains(page, 'X expects Nope, a signal that is not in the list.')
+        self.assertEqual(Signal.objects.count(), 49)                                           # nothing changed
+        good = {'groups': [{'key': 'p', 'name': 'Power', 'parent': ''}, {'key': 'b', 'name': 'Bus', 'parent': ''},
+                           {'key': 'c', 'name': 'CAN', 'parent': 'b'}], 'signals': [
+            {'name': 'PWR', 'group': 'p', 'colour': 'red'}, {'name': '+24 V', 'group': 'p', 'colour': 'orange'},
+            {'name': 'SEND', 'group': 'b', 'expects': 'recv'}, {'name': 'RECV', 'group': 'b'},
+            {'name': 'CAN H', 'group': 'c', 'colour': 'white/green'}]}
+        self.client.post(url, {'data': json.dumps(good)})
+        self.assertEqual(Signal.objects.count(), 5)
+        self.assertEqual((mate_of('send'), mate_of('RECV'), mate_of('+24V')), ('RECV', 'SEND', '+24V'))    # one way said, both ways; itself: as written
+        self.assertEqual((colour_of('can h'), colour_of('+24V')), ('white/green', 'orange'))   # (spaces not minded)
+        from harnesses.purposes import tree
+        self.assertEqual([(n['name'], n['depth']) for n in tree()], [('Power', 0), ('Bus', 0), ('CAN', 1)])
 
     def test_a_wire_given_a_signal_takes_its_colour_unless_it_has_its_own(self):
         wire = self.connect('1', '1')
@@ -648,17 +666,56 @@ class SignalColourTests(HarnessBase):
         self.assertEqual((wire.signal, wire.colour), ('PWR', 'brown'))
 
     def test_said_in_the_harness_format_and_the_ai_instructions_and_followed_by_imports(self):
-        from harnesses.models import SignalColour
+        from harnesses.models import Signal, SignalGroup
         from harnesses.transfer import import_harness
-        SignalColour.objects.create(signal='CAN H', colour='white/green')
+        Signal.objects.create(name='CAN H', group=SignalGroup.objects.first(), colour='white/green')
         fmt = self.client.get(reverse('harnesses:format')).content.decode()
-        self.assertIn("takes that signal's colour from Osmia's Signal colours", fmt)
+        self.assertIn("takes that signal's colour from Osmia's Signals page", fmt)
         self.assertIn('`CAN H`: white/green', fmt)                                            # this Osmia's
         self.assertIn('`PWR`: red', fmt)
+        self.assertIn('`TX` expects `RX`', fmt)                                               # its mates
         ai = self.client.get(reverse('web:ai_instructions')).content.decode()
         self.assertIn('`CAN H`: white/green', ai)
+        self.assertIn('`TX` expects `RX`', ai)
         self.assertIn('only fill in a colour that is left out', ai)
         harness, _ = import_harness({'name': 'Imported', 'connectors': [{'designator': 'P1'}, {'designator': 'P2'}], 'wires': [
             {'from': 'P1', 'from_pin': '1', 'to': 'P2', 'to_pin': '1', 'signal': 'can h'},
             {'from': 'P1', 'from_pin': '2', 'to': 'P2', 'to_pin': '2', 'signal': 'GND', 'colour': 'brown'}]}, None)
         self.assertEqual({w.from_pin: w.colour for w in harness.wires.all()}, {'1': 'white/green', '2': 'brown'})
+
+
+class BothEndsTests(HarnessBase):
+    """A wire's signal at both its ends: its own at its own end, at the other what that expects (TX: RX) or its own
+    to_signal; the setup's check and a harness drawn between two devices go by it."""
+    def test_the_far_end_label(self):
+        from harnesses.models import far_label
+        wire = self.connect('1', '1', signal='TX')
+        self.assertEqual(far_label(wire), 'RX')
+        wire.to_signal = 'CTS'
+        self.assertEqual(far_label(wire), 'CTS')                                              # its own there
+        drawn = self.client.get(self.harness.get_absolute_url()).context['drawing']
+        self.assertEqual(next(w for w in drawn['wires'] if w['id'] == wire.pk)['to_label'], 'RX')
+        self.client.post(reverse('harnesses:pinout_draw', args=[self.harness.pk]), {'action': 'signal', 'wire': wire.pk, 'signal': 'DSR', 'end': 'to'})
+        wire.refresh_from_db()
+        self.assertEqual((wire.signal, wire.to_signal), ('TX', 'DSR'))
+
+    def test_a_device_tx_meets_rx(self):
+        from setups import contents
+        from setups.models import Setup
+        setup = Setup.objects.create(name='Mates')
+        pins = {'1': 'TX', '2': 'RX', '3': 'PWR'}
+        self.board_j1.pins.all().delete()
+        for n, sig in pins.items():
+            self.board_j1.pins.create(number=n, signal=sig)
+        j1 = self.board_j1
+        other = j1.device.connectors.create(designator='J9')
+        for n, sig in {'1': 'RX', '2': 'TX', '3': 'PWR'}.items():
+            other.pins.create(number=n, signal=sig)
+        a = contents.place(setup, kind='device', device_id=j1.device_id, label='A')
+        b = contents.place(setup, kind='device', device_id=j1.device_id, label='B', x=300)
+        harness = contents.connect(setup, [(a, j1), (b, other)], 'Link', [('1', '1'), ('2', '2'), ('3', '3')])
+        self.assertEqual(sorted((w.from_pin, w.signal, w.to_signal) for w in harness.wires.all()),
+                         [('1', 'TX', ''), ('2', 'RX', ''), ('3', 'PWR', '')])               # TX meets RX: nothing more to say
+        self.assertEqual(contents.problems(setup), [])                                        # and the check is content
+        other.pins.filter(number='1').update(signal='TX')
+        self.assertIn('the wire carries "RX" there', ' '.join(t for _, t in contents.problems(setup)))

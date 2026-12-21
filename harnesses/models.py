@@ -393,41 +393,111 @@ class HarnessVersion(Version):
         constraints = [models.UniqueConstraint(fields=['harness', 'number'], name='unique_harness_version')]
 
 
-class SignalColour(models.Model):
-    """The colour a wire takes when it is given a signal (PWR: red, GND: black, …), for every harness: set with the
-    harness list's Signal colours. A wire keeps a colour of its own (and a wire lead its lead's)."""
-    signal = models.CharField(max_length=100, unique=True)
-    colour = models.CharField(max_length=40)
+def signal_key(name):
+    """A signal's name as it is matched: without minding case or spaces ("can h" is "CAN H", "+24 V" is "+24V")."""
+    return ''.join(str(name or '').split()).upper()
+
+
+class SignalGroup(models.Model):
+    """A group of signals on the Signals page (Power, Ground, Communication › CAN, …): what the signal popup's tree shows."""
+    name = models.CharField(max_length=60)
+    parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.CASCADE, related_name='children')
+    position = models.PositiveIntegerField(default=0)
 
     class Meta:
-        ordering = ['signal']
+        ordering = ['position', 'pk']
 
     def __str__(self):
-        return f'{self.signal}: {self.colour}'
+        return f'{self.parent} › {self.name}' if self.parent_id else self.name
+
+
+class Signal(models.Model):
+    """A signal a wire or a device pin carries (PWR, GND, TX, CAN_H, …), set on the Signals page (Design › Signals): the
+    group it is in, what it expects at a wire's other end (TX: RX; said one way, the other way follows: RX: TX; none: the
+    same, PWR: PWR), and the colour a wire takes when it is given it."""
+    name = models.CharField(max_length=100)
+    group = models.ForeignKey(SignalGroup, on_delete=models.CASCADE, related_name='signals')
+    position = models.PositiveIntegerField(default=0)
+    expects = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='expected_by')
+    colour = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        ordering = ['group__position', 'group_id', 'position', 'pk']
+
+    def __str__(self):
+        return self.name
 
     @staticmethod
-    def of(signal):
-        """The colour for ``signal`` ('' when none is set), matched without minding case or spaces."""
-        key = ''.join(str(signal or '').split()).upper()
+    def find(name):
+        """The signal called ``name`` (without minding case or spaces), else None."""
+        key = signal_key(name)
         if not key:
-            return ''
-        for s, c in SignalColour.objects.values_list('signal', 'colour'):
-            if ''.join(s.split()).upper() == key:
-                return c
+            return None
+        return next((s for s in Signal.objects.select_related('expects') if signal_key(s.name) == key), None)
+
+    def mate(self):
+        """What it expects at a wire's other end: the one it names, or the one naming it; else itself."""
+        if self.expects_id:
+            return self.expects
+        return Signal.objects.filter(expects=self).first() or self
+
+
+def mate_of(name):
+    """What a wire carrying ``name`` at one end carries at its other (the Signals page's: TX: RX, RX: TX, PWR: PWR); a
+    signal Osmia doesn't know: the same."""
+    found = Signal.find(name)
+    there = found.mate().name if found else name
+    return name if signal_key(there) == signal_key(name) else there   # (itself: as it is written)
+
+
+def mates():
+    """Every signal's mate at once, by ``signal_key``: {key: what it expects at the other end} (as ``Signal.mate``)."""
+    signals = list(Signal.objects.select_related('expects'))
+    out = {signal_key(s.name): s.name for s in signals}
+    for s in signals:   # the other way: one named by another (and naming none itself) expects that one
+        if s.expects_id and not s.expects.expects_id and out[signal_key(s.expects.name)] == s.expects.name:
+            out[signal_key(s.expects.name)] = s.name
+    for s in signals:
+        if s.expects_id:
+            out[signal_key(s.name)] = s.expects.name
+    return out
+
+
+def far_label(wire, known=None):
+    """What a wire carries at its other end: its own ``to_signal``, else its signal's mate (TX: RX), else ''."""
+    if wire.to_signal:
+        return wire.to_signal
+    if not wire.signal:
         return ''
+    known = known if known is not None else mates()
+    there = known.get(signal_key(wire.signal), wire.signal)
+    return wire.signal if signal_key(there) == signal_key(wire.signal) else there   # (itself: as the wire writes it)
+
+
+def colour_of(name):
+    """The colour a wire given ``name`` takes (the Signals page's), '' when none."""
+    found = Signal.find(name)
+    return found.colour if found else ''
 
 
 def take_signal_colour(wire, old_signal=''):
-    """A wire given a signal takes that signal's colour (``SignalColour``), when it has none of its own: no colour yet,
-    or the one its old signal gave it. A wire lead keeps its lead's colour."""
+    """A wire given a signal takes that signal's colour (the Signals page's), when it has none of its own: no colour
+    yet, or the one its old signal gave it. A wire lead keeps its lead's colour."""
     if (lead_colours(wire.from_end) or {}).get(wire.from_pin) or (lead_colours(wire.to_end) or {}).get(wire.to_pin):
         return
-    now = SignalColour.of(wire.signal)
-    if now and (not wire.colour or wire.colour == SignalColour.of(old_signal)):
+    now = colour_of(wire.signal)
+    if now and (not wire.colour or wire.colour == colour_of(old_signal)):
         wire.colour = now
 
 
 def signal_colours_text():
     """The signal colours as the file formats say them: `PWR`: red, `GND`: black, … ('none yet' when there are none)."""
-    rules = [f'`{s.signal}`: {s.colour}' for s in SignalColour.objects.all()]
+    rules = [f'`{s.name}`: {s.colour}' for s in Signal.objects.exclude(colour='')]
     return ', '.join(rules) if rules else 'none yet'
+
+
+def signal_mates_text():
+    """The signal mates as the file formats say them: `TX` expects `RX`, … (the others: the same at both ends)."""
+    rules = [f'`{s.name}` expects `{s.expects.name}`' for s in Signal.objects.exclude(expects=None).select_related('expects')]
+    return ', '.join(rules) if rules else 'none'
+

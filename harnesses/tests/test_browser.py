@@ -220,28 +220,27 @@ class PdfTests(BrowserTestCase):
         self.assertGreater(len(page.pdf(prefer_css_page_size=True)), 10000)
 
 
-class SignalColourPopupTests(BrowserTestCase):
-    def test_a_signal_given_a_colour_from_the_harness_list(self):
-        from harnesses.models import SignalColour
-        page = self.go('/harnesses/')
-        page.get_by_role('button', name='🎨 Signal colours').click()
-        box = page.locator('[data-signal-colours]')
-        expect(box.locator('[data-signal-row]')).to_have_count(6)
-        expect(box.locator('input[name=signal]').first).to_have_value('GND')                 # (in order: GND, PWR, RX+, …)
-        expect(box.locator('.wc-button').first).to_have_text('black')
-        box.get_by_role('button', name='＋ Signal').click()
-        box.locator('input[name=signal]').last.fill('CAN_H')
-        box.locator('.wc-button').last.click()
+class SignalsPageTests(BrowserTestCase):
+    def test_a_signal_added_its_mate_and_colour_picked_saved(self):
+        from harnesses.models import Signal, colour_of, mate_of
+        page = self.go('/harnesses/signals/')
+        serial = page.locator('section.signal-group', has=page.locator('input[data-group-name][value="Serial"]'))
+        serial.get_by_role('button', name='＋ Signal').click()
+        row = serial.locator('[data-signal-row]').last
+        row.locator('[data-signal-name]').fill('SEND')
+        row.locator('[data-signal-expects]').fill('RX')
+        row.locator('.wc-button').click()
         picker = page.locator('dialog.wc-picker')
-        picker.locator('[data-wc-col="0"] [data-wc=white]').click()
-        picker.locator('[data-wc-col="1"] [data-wc=green]').click()
+        picker.locator('[data-wc-col="0"] [data-wc=orange]').click()
         picker.locator('[data-wc-use]').click()
-        expect(box.locator('.wc-button').last).to_have_text('white/green')
-        box.locator('[data-signal-row]').first.locator('[data-signal-remove]').click()       # GND taken away
-        box.get_by_role('button', name='Save').click()
-        self.see('Signal colours saved (6)')
-        self.assertEqual(SignalColour.of('CAN_H'), 'white/green')
-        self.assertEqual(SignalColour.of('GND'), '')
+        gnd = page.locator('[data-signal-row]', has=page.locator('input[data-signal-name][value="GND"]'))
+        gnd.locator('[data-remove-signal]').click()                                      # GND taken away
+        with page.expect_navigation():
+            page.get_by_role('button', name='Save').click()
+        self.see('The signals are saved')
+        self.assertEqual((mate_of('SEND'), colour_of('send')), ('RX', 'orange'))
+        self.assertIsNone(Signal.find('GND'))
+        expect(page.locator('[data-signal-row]', has=page.locator('input[data-signal-name][value="SEND"]')).locator('[data-signal-expects]')).to_have_value('RX')
 
 
 class ProblemOutlineTests(BrowserTestCase):

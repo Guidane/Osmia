@@ -28,7 +28,7 @@ from . import purposes
 from web.forms import initial_for
 
 from .models import (BASE_COLOURS, COLOURS, SET_TYPES, Harness, HarnessEnd, HarnessItem, HarnessMark, HarnessSplice, HarnessVersion,
-                     SignalColour, Wire, lead_colours, parts_of, take_signal_colour, wire_colour)
+                     Wire, lead_colours, parts_of, take_signal_colour, wire_colour)
 
 
 class HarnessForm(forms.ModelForm):
@@ -83,40 +83,123 @@ def harness_list(request):
     return render(request, 'harnesses/list.html', {
         'setups': setups, 'harnesses': found, 'setup': setup, 'work': work, 'tree': tree, 'q': q, 'status': status,
         'statuses': Harness.Status.choices, 'every': Harness.objects.count(), 'picked': picked,
-        'alone': alone, 'n_alone': counts.get(None, 0), 'signal_colours': SignalColour.objects.all(),
-        'purpose_labels': sorted({label for _, group in purposes.flat() for label in group}),
+        'alone': alone, 'n_alone': counts.get(None, 0),
         'brief': _brief(picked) if picked else None})
 
 
-@login_required
-@require_POST
-def signal_colours(request):
-    """The harness list's Signal colours popup saved: each signal (PWR, GND, TX+, …) with the colour a wire takes when it
-    is given it. All or nothing: a colour that isn't one, or a signal twice, and nothing changes."""
-    signals, colours = request.POST.getlist('signal'), request.POST.getlist('colour')
-    rows, seen, wrong = [], set(), []
-    for signal, colour in zip(signals, colours):
-        signal = ' '.join(signal.split())[:100]
-        if not signal and not colour.strip():
+def _signal_groups():
+    """The signal groups as the Signals page lists them, a group's groups under it: [(group, depth, its signals)]."""
+    from .models import Signal, SignalGroup
+    groups = list(SignalGroup.objects.all())
+    signals = {}
+    for sig in Signal.objects.select_related('expects'):
+        signals.setdefault(sig.group_id, []).append(sig)
+    expected_by = {}
+    for sig in Signal.objects.exclude(expects=None).select_related('expects'):
+        expected_by.setdefault(sig.expects_id, []).append(sig.name)
+    for mine in signals.values():
+        for sig in mine:
+            sig.expected_by_names = expected_by.get(sig.pk, [])
+    below = {}
+    for g in groups:
+        below.setdefault(g.parent_id, []).append(g)
+    out = []
+
+    def walk(group, depth):
+        out.append((group, depth, signals.get(group.pk, [])))
+        for c in below.get(group.pk, []):
+            walk(c, depth + 1)
+    for g in below.get(None, []):
+        walk(g, 0)
+    return out
+
+
+def save_signals(data):
+    """The Signals page's list as sent ({"groups": [{key, name, parent}], "signals": [{name, group, expects, colour}]}) put
+    in place of what there is. All or nothing: ValidationError saying all that is wrong (a signal twice, one expecting a
+    signal there isn't, a colour that isn't one, a group with no name)."""
+    from .models import Signal, SignalGroup, signal_key
+    if not isinstance(data, dict) or not isinstance(data.get('groups'), list) or not isinstance(data.get('signals'), list):
+        raise ValidationError('The signals could not be read.')
+    wrong, groups, keys = [], [], set()
+    for g in data['groups']:
+        name = ' '.join(str((g or {}).get('name') or '').split())[:60]
+        key = str((g or {}).get('key') or '')
+        if not name:
+            wrong.append('A group needs a name.')
+        if not key or key in keys:
+            wrong.append('The groups could not be read.')
+        keys.add(key)
+        groups.append((key, name, str(g.get('parent') or '')))
+    for key, name, parent in groups:
+        if parent and parent not in keys:
+            wrong.append(f'{name}: the group it is under is not there.')
+    signals, seen = [], {}
+    for sig in data['signals']:
+        name = ' '.join(str((sig or {}).get('name') or '').split())[:100]
+        if not name:
             continue
-        key = ''.join(signal.split()).upper()
-        if not signal:
-            wrong.append(f'"{colour}" is for no signal.')
-        elif key in seen:
-            wrong.append(f'{signal} is there twice.')
-        elif not wire_colour(colour):
-            wrong.append(f'{signal}: give it a colour.')
-        seen.add(key)
-        rows.append((signal, wire_colour(colour)))
+        key = signal_key(name)
+        if key in seen:
+            wrong.append(f'{name} is there twice.')
+        seen[key] = name
+        group = str(sig.get('group') or '')
+        if group not in keys:
+            wrong.append(f'{name}: its group is not there.')
+        colour_text = str(sig.get('colour') or '').strip()
+        colour = wire_colour(colour_text)
+        if colour_text and not colour:
+            wrong.append(f'{name}: "{colour_text}" is not a colour.')
+        signals.append((name, group, ' '.join(str(sig.get('expects') or '').split()), colour))
+    for name, _, expects, _ in signals:
+        if expects and signal_key(expects) not in seen:
+            wrong.append(f'{name} expects {expects}, a signal that is not in the list.')
     if wrong:
-        messages.error(request, 'Signal colours are not saved: ' + ' '.join(wrong))
-    else:
-        with transaction.atomic():
-            SignalColour.objects.all().delete()
-            SignalColour.objects.bulk_create(SignalColour(signal=s, colour=c) for s, c in rows)
-        messages.success(request, f'Signal colours saved ({len(rows)}): a wire given one of these signals takes its colour.')
-    back = request.POST.get('next', '')
-    return redirect(back if back.startswith('/') and not back.startswith('//') else 'harnesses:list')
+        raise ValidationError(list(dict.fromkeys(wrong)))
+    with transaction.atomic():
+        Signal.objects.all().delete()
+        SignalGroup.objects.all().delete()
+        made = {}
+        pending = list(groups)
+        while pending:   # (a group after the one it is under)
+            left = []
+            for position, (key, name, parent) in enumerate(pending):
+                if parent and parent not in made:
+                    left.append((key, name, parent))
+                    continue
+                made[key] = SignalGroup.objects.create(name=name, parent=made.get(parent), position=len(made))
+            if len(left) == len(pending):
+                raise ValidationError('A group is under itself.')
+            pending = left
+        by_key = {}
+        for position, (name, group, _, colour) in enumerate(signals):
+            by_key[signal_key(name)] = Signal.objects.create(name=name, group=made[group], position=position, colour=colour)
+        for name, _, expects, _ in signals:
+            if expects:
+                one, other = by_key[signal_key(name)], by_key[signal_key(expects)]
+                if other != one:
+                    one.expects = other
+                    one.save(update_fields=['expects'])
+    return len(signals)
+
+
+@login_required
+def signals(request):
+    """The Signals page (Design › Signals): the signals wires and device pins carry, in groups (the signal popup's tree),
+    each with what it expects at a wire's other end (TX: RX; said one way, the other way follows) and the colour a wire
+    given it takes. The one place they are changed."""
+    import json
+    from .models import Signal
+    if request.method == 'POST':
+        try:
+            count = save_signals(json.loads(request.POST.get('data') or ''))
+            messages.success(request, f'The signals are saved ({count}).')
+        except ValueError:
+            messages.error(request, 'The signals could not be read: nothing was changed.')
+        except ValidationError as exc:
+            messages.error(request, 'Nothing was changed: ' + ' '.join(exc.messages))
+        return redirect('harnesses:signals')
+    return render(request, 'harnesses/signals.html', {'groups': _signal_groups(), 'names': Signal.objects.values_list('name', flat=True)})
 
 
 def _brief(harness):
@@ -454,10 +537,12 @@ def _drawing(harness, wires):
             bad['harness'].append(message)
         else:
             where.setdefault(str(thing.pk), []).append(message)
+    from .models import far_label, mates
+    known = mates()
     return {'colours': COLOURS, 'base_colours': BASE_COLOURS, 'set_types': PIN_SET_TYPES, 'purposes': purposes.tree(), 'ends': out, 'groups': lengths, 'bundle': bundle,
             'problems': bad,
             'splices': splices, 'wires': [{'id': w.pk, 'from': w.from_end_id, 'from_pin': w.from_pin, 'to': w.to_end_id, 'to_pin': w.to_pin, 'signal': w.signal,
-                                    'to_signal': w.to_signal, 'group': w.wire_group, 'set': w.wire_set, 'type': w.set_type, 'colour': w.colour, 'gauge': w.gauge, 'length': qty(w.length),
+                                    'to_signal': w.to_signal, 'to_label': far_label(w, known), 'group': w.wire_group, 'set': w.wire_set, 'type': w.set_type, 'colour': w.colour, 'gauge': w.gauge, 'length': qty(w.length),
                                     'from_bare': qty(w.from_bare), 'to_bare': qty(w.to_bare), 'what': w.used_name} for w in wires]}
 
 

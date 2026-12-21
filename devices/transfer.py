@@ -76,8 +76,10 @@ Only `name` is needed; everything else may be left out.
 
 - `number`: the contact number as printed on the connector ("1", "A", "12"). Unique on the connector.
 - `signal`: what it carries. Use Osmia's signal names, as its signal popup lists them: SIGNAL_NAMES_HERE (the same in
-  devices and harnesses, so a harness's wire matches the device pin it plugs into, and Signal colours apply). Only a
-  signal none of these is (a channel of a product's own: "CH1", "Sensor 3") is written as its datasheet names it.
+  devices and harnesses, so a harness's wire matches the device pins it plugs into, and the signals' colours apply). A
+  pin's signal is the device's own: a sending pin is `TX`, the pin receiving it on the other device `RX` (Osmia knows
+  which expects which: SIGNAL_MATES_HERE). Only a signal none of these is (a channel of a product's own: "CH1",
+  "Sensor 3") is written as its datasheet names it.
 - `set`: a short name (at most 20 characters) shared by pins whose wires go together: a twisted pair, a shielded pair.
 - `set_type`: how a set's wires go together: one of SET_TYPES_HERE. The same for every pin of a set.
 - `group`: a name tag over several sets (at most 40 characters): "Channel 1".
@@ -90,6 +92,8 @@ def describe():
     text = FORMAT.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
     text = text.replace('SIDES_HERE', ', '.join(f'`{s}`' for s in SIDES))
     text = text.replace('SIGNAL_NAMES_HERE', signal_names())
+    from harnesses.models import signal_mates_text
+    text = text.replace('SIGNAL_MATES_HERE', signal_mates_text())
     lines = ['', '## The connector families of this Osmia', '']
     for family in Family.objects.prefetch_related('branches').order_by('name'):
         genders = [b.name for b in family.branches.all()]

@@ -47,7 +47,7 @@ class ContentTests(SetupBase):
         self.connect('6', '7', signal='CAN H')                                   # crossed over
         self.connect('9', '3')
         texts = [t for _, t in contents.problems(self.setup)]
-        self.assertIn(f'{self.harness.number} P1:6 → P2:7: the wire carries "CAN H", LOAD-1 J1:7 is "CAN L".', texts)
+        self.assertIn(f'{self.harness.number} P1:6 → P2:7: the wire carries "CAN H" there, LOAD-1 J1:7 is "CAN L".', texts)
         self.assertIn(f'CTRL-1 J1 has no pin 9 ({self.harness.number} P1:9 → P2:3).', texts)
 
     def test_a_copy_is_a_setup_of_its_own_in_the_same_project(self):

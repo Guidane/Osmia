@@ -808,3 +808,11 @@ dialog.signal-colours td input[name=signal] { width: 140px; }
 .setup-table details.menu-inline .pop { position: absolute; right: 0; z-index: 5; display: grid; gap: 6px; padding: 10px;
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .15); }
 .setup-table details.menu-inline { position: relative; display: inline-block; }
+
+/* The Signals page (Design › Signals): groups (one under a top one indented), each its signals in a table */
+.signals-intro { max-width: 900px; }
+.signal-groups { display: grid; gap: 12px; }
+.signal-group { margin-left: calc(var(--depth, 0) * 28px); }
+.signal-group .signal-group-name { font-weight: 700; min-width: 220px; }
+.signal-table input[data-signal-name] { width: 160px; }
+.signal-table input[data-signal-expects] { width: 240px; }

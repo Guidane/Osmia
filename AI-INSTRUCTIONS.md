@@ -335,8 +335,10 @@ Only `name` is needed; everything else may be left out.
 
 - `number`: the contact number as printed on the connector ("1", "A", "12"). Unique on the connector.
 - `signal`: what it carries. Use Osmia's signal names, as its signal popup lists them: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET` (the same in
-  devices and harnesses, so a harness's wire matches the device pin it plugs into, and Signal colours apply). Only a
-  signal none of these is (a channel of a product's own: "CH1", "Sensor 3") is written as its datasheet names it.
+  devices and harnesses, so a harness's wire matches the device pins it plugs into, and the signals' colours apply). A
+  pin's signal is the device's own: a sending pin is `TX`, the pin receiving it on the other device `RX` (Osmia knows
+  which expects which: `TX` expects `RX`, `RTS` expects `CTS`, `DTR` expects `DSR`, `TX+` expects `RX+`, `TX-` expects `RX-`, `TD+` expects `RD+`, `TD-` expects `RD-`, `OUT` expects `IN`, `AOUT` expects `AIN`). Only a signal none of these is (a channel of a product's own: "CH1",
+  "Sensor 3") is written as its datasheet names it.
 - `set`: a short name (at most 20 characters) shared by pins whose wires go together: a twisted pair, a shielded pair.
 - `set_type`: how a set's wires go together: one of `Straight`, `Twisted`, `Shielded twisted`, `Shielded`. The same for every pin of a set.
 - `group`: a name tag over several sets (at most 40 characters): "Channel 1".
@@ -387,10 +389,13 @@ One entry per wire, from a contact of a connector to a contact of a connector.
 
 - `from`, `to`: the connectors' designators. The same one on both: a loopback.
 - `from_pin`, `to_pin`: the contact numbers as printed on the connector ("1", "A", "12").
-- `signal`: what the wire carries, in Osmia's signal names as for a device's pins: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET` (a signal none of
-  these is: as its drawing names it). `to_signal`: a loopback's signal at its other end.
+- `signal`: what the wire carries at its `from` end, in Osmia's signal names as for a device's pins: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET`
+  (a signal none of these is: as its drawing names it).
+- `to_signal`: what it carries at its `to` end, only when that is not what its signal expects there. Osmia's signal
+  mates (its Signals page): `TX` expects `RX`, `RTS` expects `CTS`, `DTR` expects `DSR`, `TX+` expects `RX+`, `TX-` expects `RX-`, `TD+` expects `RD+`, `TD-` expects `RD-`, `OUT` expects `IN`, `AOUT` expects `AIN`; said one way, the other way follows (RX expects TX); a signal with none
+  expects itself (PWR at both ends). A drawing showing TX at one end and RX at the other: `signal` TX, no `to_signal`.
 - `colour`: one of `black`, `brown`, `red`, `orange`, `yellow`, `green`, `blue`, `violet`, `grey`, `white`, `pink`, `turquoise`, `green/yellow`; or a base colour with one or two stripes round it, as `white/red` or `white/blue/red`.
-  Left out, a wire with a `signal` takes that signal's colour from Osmia's Signal colours (set on the Harnesses page:
+  Left out, a wire with a `signal` takes that signal's colour from Osmia's Signals page (
   PWR: red, GND: black, TX+: white, TX-: blue, RX+: white, RX-: blue, to begin with), matched without minding case or spaces; a connector's wire lead keeps its lead's colour.
   Give `colour` only when the wire really is another colour.
 - `gauge`: "22 AWG", "0.5 mm²". A bare number is taken as AWG.
@@ -464,4 +469,4 @@ along it, and what is put along it.
 - Counted values (on hand, spent, left, used, received totals) are left out.
 - Below the file: what you left out or were not sure of.
 
-(For Osmia 5.25.0.)
+(For Osmia 5.26.0.)

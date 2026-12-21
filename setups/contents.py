@@ -81,6 +81,15 @@ def copy(setup, name, user=None):
 
 
 @transaction.atomic
+def wire_signals(pa, pb):
+    """A wire between the device pins ``pa`` and ``pb``: its signal (at ``pa``'s end) and, when ``pb``'s isn't what that
+    signal expects there (the Signals page's: TX: RX, PWR: PWR), its own signal at the other end."""
+    from harnesses.models import mate_of, signal_key
+    signal = pa.signal or (mate_of(pb.signal) if pb.signal else '')
+    there = pb.signal if pb.signal and signal_key(pb.signal) != signal_key(mate_of(signal)) else ''
+    return {'signal': signal, 'to_signal': there}
+
+
 def occupant(setup, key, connector_id, now=None):
     """What already plugs into the device ``key``'s connector in ``setup``: (its harness's key, the harness, its end), or
     None."""
@@ -203,7 +212,7 @@ def combine(setup, ends, pairs, definitions=(None, None)):
         if same:
             continue
         in_set = pa if pa.wire_set else pb
-        Wire.objects.create(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, signal=pa.signal or pb.signal,
+        Wire.objects.create(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, **wire_signals(pa, pb),
                             wire_set=in_set.wire_set, set_type=in_set.set_type, wire_group=pa.wire_group or pb.wire_group)
     return harness
 
@@ -234,7 +243,7 @@ def connect(setup, ends, name, pairs, definitions=(None, None)):
         if pa is None or pb is None:
             raise ValidationError(f'There is no pin {a if pa is None else b} on that connector.')
         in_set = pa if pa.wire_set else pb
-        Wire.objects.create(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, signal=pa.signal or pb.signal,
+        Wire.objects.create(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, **wire_signals(pa, pb),
                             wire_set=in_set.wire_set, set_type=in_set.set_type, wire_group=pa.wire_group or pb.wire_group)
     place(setup, kind='harness', harness_id=harness.pk,
           ends={str(end.pk): [key, connector.pk] for end, (key, connector) in zip(made, ends)})
@@ -294,9 +303,10 @@ def problems(setup, now=None):
 def problems_of(setup, now=None):
     """``problems``, each with what of the harness it is about: [(key, harness end or wire, message)]."""
     from devices.models import Connector
-    from harnesses.models import HarnessEnd, Wire
+    from harnesses.models import HarnessEnd, Wire, far_label, mates, signal_key
     now = now if now is not None else rows(setup)
     found, taken = [], {}
+    known = mates()
     for key, row in now.items():
         if row['kind'] != 'harness':
             continue
@@ -326,9 +336,11 @@ def problems_of(setup, now=None):
                 device_pin = connector.pins.filter(number__iexact=pin).first()
                 if device_pin is None:
                     found.append((key, wire, f'{connector} has no pin {pin} ({ends[end_id].harness.number} {wire}).'))
-                elif wire.signal and device_pin.signal and wire.signal.strip().lower() != device_pin.signal.strip().lower():
-                    found.append((key, wire, f'{ends[end_id].harness.number} {wire}: the wire carries "{wire.signal}", '
-                                       f'{connector}:{pin} is "{device_pin.signal}".'))
+                else:   # at its own end its signal, at the other what that expects (TX: RX, PWR: PWR) or its own there
+                    carries = wire.signal if end_id == wire.from_end_id and pin == wire.from_pin else far_label(wire, known)
+                    if carries and device_pin.signal and signal_key(carries) != signal_key(device_pin.signal):
+                        found.append((key, wire, f'{ends[end_id].harness.number} {wire}: the wire carries "{carries}" there, '
+                                           f'{connector}:{pin} is "{device_pin.signal}".'))
     return found
 
 

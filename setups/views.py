@@ -98,7 +98,8 @@ def _diagram(setup, rows, found):
     bad = {}   # each harness's key: what is wrong with it (its setup's say, and its own)
     for key, message in found:
         bad.setdefault(key, []).append(message)
-    out = {'devices': [], 'harnesses': [],
+    from harnesses.models import mates
+    out = {'devices': [], 'harnesses': [], 'mates': mates(),
            'requests': [{'id': r.pk, 'a': r.a, 'b': r.b, 'text': r.request} for r in setup.harness_requests.filter(status='open')]}
     for key, row in rows.items():
         if row['kind'] == 'device' and row['device_id'] in devices:

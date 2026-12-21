@@ -1,5 +1,6 @@
-"""What a wire is for (its label in the drawing: PWR, GND, TX+, …), to pick from as a tree; and the label at a
-loopback's other end, as a send's receive (TX: RX)."""
+"""What a wire or a device pin carries (its signal: PWR, GND, TX+, …), to pick from as a tree; and what it expects at a
+wire's other end (TX: RX). All set on the Signals page (Design › Signals: ``harnesses.models.Signal``); ``PURPOSES`` and
+``EXPECTS`` are what Osmia starts with."""
 
 PURPOSES = [
     ('Power', ['PWR', 'VCC', 'VIN', '+3.3V', '+5V', '+12V', '+24V', '+48V', 'VBAT', 'VBUS']),
@@ -16,33 +17,71 @@ PURPOSES = [
     ('I/O', ['IN', 'OUT', 'AIN', 'AOUT', 'SIG', 'EN', 'RESET']),
 ]
 
-_PAIRS = [('TX', 'RX'), ('RTS', 'CTS'), ('DTR', 'DSR'), ('TX+', 'RX+'), ('TX-', 'RX-'), ('MOSI', 'MISO'),
-          ('TD+', 'RD+'), ('TD-', 'RD-'), ('OUT', 'IN'), ('AOUT', 'AIN')]
-MATES = {**dict(_PAIRS), **{b: a for a, b in _PAIRS}}
+# one way each: a send expects the receive at the wire's other end (the other way follows); the rest: the same
+EXPECTS = [('TX', 'RX'), ('RTS', 'CTS'), ('DTR', 'DSR'), ('TX+', 'RX+'), ('TX-', 'RX-'), ('TD+', 'RD+'), ('TD-', 'RD-'),
+           ('OUT', 'IN'), ('AOUT', 'AIN')]
 
 
 def mate(label):
-    """What the other end of a loopback is, when this end is ``label``: a send's receive, else the same."""
-    return MATES.get(label.upper(), label)
+    """What a wire carrying ``label`` at one end carries at its other: TX: RX, RX: TX; one with no mate: the same."""
+    from .models import mate_of
+    return mate_of(label)
+
+
+def _groups():
+    from .models import Signal, SignalGroup
+    groups = list(SignalGroup.objects.all())
+    names = {}
+    for s in Signal.objects.all():
+        names.setdefault(s.group_id, []).append(s.name)
+    return groups, names
 
 
 def tree():
-    """The purposes as the drawing's popup takes them: each node with its depth and its groups of labels (a node with
-    branches: theirs)."""
+    """The signals as the signal popup takes them: each group with its depth and its lists of signals ([name, [signals]]; a
+    group with groups under it: theirs, and its own)."""
+    groups, names = _groups()
+    below = {}
+    for g in groups:
+        below.setdefault(g.parent_id, []).append(g)
     out = []
-    for name, below in PURPOSES:
-        if below and isinstance(below[0], tuple):
-            out.append({'name': name, 'depth': 0, 'groups': [[n, items] for n, items in below]})
-            out.extend({'name': n, 'depth': 1, 'groups': [[n, items]]} for n, items in below)
-        else:
-            out.append({'name': name, 'depth': 0, 'groups': [[name, below]]})
+
+    def walk(group, depth):
+        lists = ([[group.name, names[group.pk]]] if names.get(group.pk) else []) + \
+            [[c.name, names.get(c.pk, [])] for c in below.get(group.pk, []) if names.get(c.pk)]
+        out.append({'name': group.name, 'depth': depth, 'groups': lists})
+        for c in below.get(group.pk, []):
+            walk(c, depth + 1)
+    for g in below.get(None, []):
+        walk(g, 0)
     return out
 
 
 def flat():
-    """Every group of labels: (its name, its labels)."""
-    for name, below in PURPOSES:
-        if below and isinstance(below[0], tuple):
-            yield from below
-        else:
-            yield name, below
+    """Every group's signals: (its name, its signals), those with any."""
+    groups, names = _groups()
+    for g in groups:
+        if names.get(g.pk):
+            yield g.name, names[g.pk]
+
+
+COLOURS = {'PWR': 'red', 'GND': 'black', 'TX+': 'white', 'TX-': 'blue', 'RX+': 'white', 'RX-': 'blue'}
+
+
+def start():
+    """Osmia's starting signal list (``PURPOSES``, ``EXPECTS``, ``COLOURS``), put in when there is none (as its migration
+    does; the browser tests, whose database is emptied between tests, too)."""
+    from .models import Signal, SignalGroup
+    if SignalGroup.objects.exists():
+        return
+    made, position = {}, 0
+    for g, (name, below) in enumerate(PURPOSES):
+        top = SignalGroup.objects.create(name=name, position=g * 20)
+        lists = [(SignalGroup.objects.create(name=sub, parent=top, position=g * 20 + i), names) for i, (sub, names) in enumerate(below, 1)] \
+            if below and isinstance(below[0], tuple) else [(top, below)]
+        for group, names in lists:
+            for n in names:
+                position += 1
+                made[n] = Signal.objects.create(name=n, group=group, position=position, colour=COLOURS.get(n, ''))
+    for a, b in EXPECTS:
+        Signal.objects.filter(pk=made[a].pk).update(expects=made[b])

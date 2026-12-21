@@ -47,6 +47,8 @@ class BrowserTestCase(StaticLiveServerTestCase):
         super().tearDownClass()
 
     def setUp(self):
+        from harnesses.purposes import start
+        start()   # (the starting signal list its migration put in: gone with the database emptied after a test)
         self.admin = get_user_model().objects.create_superuser('admin', 'admin@example.com', 'pw', first_name='Ada')
         self.context = None
         self.errors = []
