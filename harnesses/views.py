@@ -507,8 +507,14 @@ def _picked_as(found):
 def _drawing(harness, wires):
     """What the pinout drawing draws: each end (the pins its wires use, in the layout of its item definition or family) and the
     wires between their contact numbers. (What it plugs into is its setup's to say.)"""
-    from devices.models import pin_order
+    from devices.models import Connector, pin_order
     ends = harness.ends.select_related('definition__family', 'family', 'branch__family')
+    plugged = {}   # each end: the device connector it plugs into (in a setup's diagram), if any
+    for placement in harness.placements.all():
+        for end_id, value in (placement.ends or {}).items():
+            if isinstance(value, (list, tuple)) and len(value) > 1 and value[1]:
+                plugged.setdefault(str(end_id), value[1])
+    devices = {c.pk: c for c in Connector.objects.filter(pk__in=set(plugged.values())).prefetch_related('pins')}
     out = []
     for end in ends:
         pins = {}
@@ -517,13 +523,17 @@ def _drawing(harness, wires):
                 if at == end.pk and pin:   # (a shield joined on one side only has no pin on the other)
                     pins.setdefault(pin, '')
         numbers = sorted(pins, key=pin_order)
+        device = devices.get(plugged.get(str(end.pk)))   # the device connector's pins no wire goes to: drawn, not connected
+        wired = {n.lower() for n in numbers}
+        loose = [[p.number, p.signal] for p in device.ordered_pins() if p.number.lower() not in wired] if device else []
         face = face_of(end.used)
         if face is not None and len(face['contacts']) == 1:   # a single contact (a bullet terminal): as many as its wires
             face = dict(face, single=True)                     # use, drawn as one ("x5"), picked from a popup
         else:
-            face = drawn(end.used, numbers)
+            face = drawn(end.used, numbers + [n for n, _ in loose])
         out.append({'id': end.pk, 'designator': end.designator, 'what': end.used_name, 'along': qty(end.along), 'reach': qty(end.reach),
-                    'side': end.side, 'used': _picked_as(end.used), 'face': face, 'pins': [[n, pins[n]] for n in numbers]})
+                    'side': end.side, 'used': _picked_as(end.used), 'face': face, 'pins': [[n, pins[n]] for n in numbers],
+                    'loose': loose})
     lengths = {g.name: {'length': qty(g.length), 'bundled': qty(g.bundled), 'breakout': g.breakout} for g in harness.groups.all()}
     bundle = {'trunk': qty(harness.trunk), 'kinds': HarnessMark.Kind.choices, 'splices': _splices(wires, harness),   # the Bundle tab: what is along it
               'marks': [{'id': m.pk, 'kind': m.kind, 'label': m.get_kind_display(), 'on': m.on_id, 'start': qty(m.start), 'end': qty(m.end),

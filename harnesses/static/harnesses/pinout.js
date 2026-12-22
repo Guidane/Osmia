@@ -748,6 +748,24 @@
         });
         y = y0 + bottom + GAP;
       });
+      data.ends.forEach(function (e) {   // the device pins it plugs into that no wire goes to: their contacts, each with
+        var loose = (e.loose || []).filter(function (p) { return !splicedAt[e.id + ':' + p[0]]; });   // its signal, not connected
+        if (!loose.length || side[e.id] === undefined) return;
+        var on = side[e.id] === 'right' ? 'right' : 'left', L = on === 'left', y0 = y;
+        if (beside[on].id !== e.id) y0 = Math.max(y0, beside[on].until + GAP);
+        if (!faced[e.id]) { faced[e.id] = true; beside[on] = { id: e.id, until: y0 + drawFace(e, y0) }; }
+        loose.forEach(function (p, i) {
+          var yy = y0 + i * ROW, at = contact({ end: e.id, pin: p[0] }, L, yy);
+          var last = svg.querySelectorAll('.pd-contact');
+          if (last.length) last[last.length - 1].classList.add('pd-loose');
+          var t = tag(at + (L ? 6 : -6), yy, p[1] || 'not connected', L ? 1 : -1, 'pd-label pd-loose-tag', 'loose-' + e.id + '-' + p[0]);
+          if (p[1]) el('title', {}, over.lastChild).textContent = p[1] + ': not connected';
+        });
+        var bottom = (loose.length - 1) * ROW + C;
+        frame(on, e.id, y0 - C - 6, y0 + bottom + 6);
+        beside[on] = { id: e.id, until: Math.max(beside[on].until, y0 + bottom) };
+        y = y0 + bottom + GAP;
+      });
       y = Math.max(y, beside.left.until + GAP, beside.right.until + GAP);
       Object.keys(faceBox).forEach(function (id) { paintFace(byId[id]); });
       // the rows' order as drawn, kept for editing (a row new since: after the others)

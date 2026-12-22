@@ -188,11 +188,22 @@
 
     function match(a, b) {   // the wires between two connectors: [pin of a, pin of b, signal, set] by signal, else by number
       var taken = {}, out = [];
-      var name = function (p) { return (p[1] || '').replace(/\s+/g, '').toUpperCase(); };
-      var mate = function (n) { return ((data.mates || {})[n] || n).replace(/\s+/g, '').toUpperCase(); };   // TX: RX (Signals)
+      var key = function (s) { return String(s || '').replace(/[\s_]+/g, '').toUpperCase(); };   // (as harnesses.models.signal_key)
+      var name = function (p) { return key(p[1]); };
+      var known = data.mates || {}, swaps = Object.keys(known).filter(function (k) { return key(known[k]) !== k; })
+        .sort(function (x, y) { return y.length - x.length; });
+      var mate = function (raw) {   // what a pin's signal expects at the other end, as a key (as harnesses.models.mate_name):
+        var n = key(raw), up = String(raw || '').toUpperCase();   // the Signals page's (TX: RX), else a known one in it swapped
+        if (known[n]) return key(known[n]);                       // (TX1: RX1, UART1_TX: UART1_RX, Sensor TX: Sensor RX)
+        for (var i = 0; i < swaps.length; i++) {
+          var at = new RegExp('(^|[^A-Z])' + swaps[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Z])').exec(up);
+          if (at) { var s = at.index + at[1].length; return key(up.slice(0, s) + known[swaps[i]] + up.slice(s + swaps[i].length)); }
+        }
+        return n;
+      };
       a.pins.forEach(function (pa) {
         var free = b.pins.filter(function (pb) { return !taken[pb[0]]; });
-        var pb = name(pa) && free.find(function (p) { return name(p) === mate(name(pa)); });
+        var pb = name(pa) && free.find(function (p) { return name(p) === mate(pa[1]); });
         if (!pb) pb = free.find(function (p) { return p[0] === pa[0] && (!name(pa) || !name(p)); });
         if (!pb) return;
         taken[pb[0]] = true;
@@ -248,6 +259,21 @@
         td.appendChild(tick); tr.appendChild(td);
         w.forEach(function (value, i) { var c = document.createElement('td'); c.textContent = value; if (i > 1) c.className = 'small'; tr.appendChild(c); });
         body.appendChild(tr);
+      });
+      var used = [{}, {}];   // the pins no wire goes to (their signal meets none on the other side): said, not connected
+      wires.forEach(function (w) { used[0][w[0]] = true; used[1][w[1]] = true; });
+      [[a, 0], [b, 1]].forEach(function (x) {
+        x[0].c.pins.forEach(function (p) {
+          if (used[x[1]][p[0]]) return;
+          var tr = document.createElement('tr');
+          tr.className = 'loose-pin';
+          tr.setAttribute('data-loose-pin', (x[1] ? 'b:' : 'a:') + p[0]);
+          [x[1] ? '' : p[0], x[1] ? p[0] : '', p[1] || '', 'not connected'].forEach(function (value, i) {
+            var c = document.createElement('td'); c.textContent = value; if (i > 1) c.className = 'small muted'; tr.appendChild(c);
+          });
+          tr.insertBefore(document.createElement('td'), tr.firstChild);
+          body.appendChild(tr);
+        });
       });
       box.querySelector('[data-none]').hidden = wires.length > 0;
       box.querySelector('[data-all-wires]').checked = true;

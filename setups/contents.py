@@ -174,7 +174,7 @@ def combine(setup, ends, pairs, definitions=(None, None)):
     """A harness drawn from or to a connector a harness plugs into already: that harness grows (a connector of its own
     plugged in at the other end; two harnesses there: one, the second made part of the first), and the wires ``pairs``
     are added between the two. None when neither connector has a harness: a new one is made (``connect``)."""
-    from harnesses.models import HarnessEnd, Wire
+    from harnesses.models import HarnessEnd, Wire, take_signal_colour
     from inventory.models import mating
     now = rows(setup)
     if ends[0] == ends[1]:
@@ -212,8 +212,10 @@ def combine(setup, ends, pairs, definitions=(None, None)):
         if same:
             continue
         in_set = pa if pa.wire_set else pb
-        Wire.objects.create(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, **wire_signals(pa, pb),
-                            wire_set=in_set.wire_set, set_type=in_set.set_type, wire_group=pa.wire_group or pb.wire_group)
+        wire = Wire(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, **wire_signals(pa, pb),
+                    wire_set=in_set.wire_set, set_type=in_set.set_type, wire_group=pa.wire_group or pb.wire_group)
+        take_signal_colour(wire)   # its signal's colour (the Signals page's), but a lead's own
+        wire.save()
     return harness
 
 
@@ -222,7 +224,7 @@ def connect(setup, ends, name, pairs, definitions=(None, None)):
     its P1 and P2 (``item definitions``: what each is made of, an item definition or a family; none: the other gender
     of the device connector's family), ``pairs`` [(pin of the first, pin of the
     second)] its wires, with the signals and sets of the pins."""
-    from harnesses.models import Harness, HarnessEnd, Wire
+    from harnesses.models import Harness, HarnessEnd, Wire, take_signal_colour
     now = rows(setup)
     if ends[0] == ends[1]:
         raise ValidationError('Pick two different connectors.')
@@ -243,8 +245,10 @@ def connect(setup, ends, name, pairs, definitions=(None, None)):
         if pa is None or pb is None:
             raise ValidationError(f'There is no pin {a if pa is None else b} on that connector.')
         in_set = pa if pa.wire_set else pb
-        Wire.objects.create(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, **wire_signals(pa, pb),
-                            wire_set=in_set.wire_set, set_type=in_set.set_type, wire_group=pa.wire_group or pb.wire_group)
+        wire = Wire(harness=harness, from_end=made[0], from_pin=a, to_end=made[1], to_pin=b, **wire_signals(pa, pb),
+                    wire_set=in_set.wire_set, set_type=in_set.set_type, wire_group=pa.wire_group or pb.wire_group)
+        take_signal_colour(wire)   # its signal's colour (the Signals page's), but a lead's own
+        wire.save()
     place(setup, kind='harness', harness_id=harness.pk,
           ends={str(end.pk): [key, connector.pk] for end, (key, connector) in zip(made, ends)})
     between = {ends[0][0], ends[1][0]}

@@ -10,7 +10,6 @@
   (PWR goes to PWR, GND to GND). A harness wire shows its signal at both its ends: TX at one, RX at the other.</p>
 
 <form method="post" data-signals-form>{% csrf_token %}<input type="hidden" name="data"></form>
-<datalist id="signal-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
 
 <div class="signal-groups" data-groups>
   {% for group, depth, signals in groups %}
@@ -24,7 +23,10 @@
       <tr><th>Signal</th><th>Expects at the other end</th><th>Colour</th><th></th></tr>
       {% for s in signals %}<tr data-signal-row>
         <td><input value="{{ s.name }}" data-signal-name aria-label="Signal" maxlength="100"></td>
-        <td><input value="{{ s.expects.name|default:'' }}" data-signal-expects list="signal-names" aria-label="What {{ s.name }} expects" placeholder="{% if s.expected_by_names %}{{ s.expected_by_names|join:', ' }} (it expects this){% else %}itself{% endif %}"></td>
+        <td><select data-signal-expects data-value="{{ s.expects.name|default:'' }}" aria-label="What {{ s.name }} expects">
+          <option value="">{% if s.expected_by_names %}{{ s.expected_by_names|join:', ' }} (expects this one){% else %}itself{% endif %}</option>
+          {% for g, d, mine in groups %}{% if mine %}<optgroup label="{% if g.parent %}{{ g.parent.name }} › {% endif %}{{ g.name }}">{% for o in mine %}<option{% if o.pk == s.expects_id %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}
+        </select></td>
         <td><input type="hidden" value="{{ s.colour }}" data-signal-colour><span data-colour-button></span></td>
         <td><button type="button" class="btn small ghost" data-remove-signal title="Take it away">✕</button></td></tr>{% endfor %}
     </table>
@@ -37,7 +39,25 @@
      all as one (all or nothing). */
   (function () {
     var holder = document.querySelector('[data-groups]'), made = 0;
+    function expectsChoices(select) {   // what a signal can expect: every signal on the page, under its group's name
+      var now = select.value || select.dataset.value || '', first = select.options[0];
+      select.replaceChildren(first);
+      holder.querySelectorAll('[data-group]').forEach(function (s) {
+        var names = Array.prototype.map.call(s.querySelectorAll('[data-signal-name]'), function (i) { return i.value.trim(); }).filter(Boolean);
+        if (!names.length) return;
+        var parent = s.dataset.parent && holder.querySelector('[data-group="' + s.dataset.parent + '"] [data-group-name]');
+        var og = document.createElement('optgroup');
+        og.label = (parent ? parent.value + ' › ' : '') + s.querySelector('[data-group-name]').value;
+        names.forEach(function (n) { var o = document.createElement('option'); o.textContent = n; o.selected = n === now; og.appendChild(o); });
+        select.appendChild(og);
+      });
+      if (!select.value && now) select.dataset.value = now;   // (one not on the page any more: none)
+    }
     function dress(tr) {
+      var expects = tr.querySelector('[data-signal-expects]');
+      expects.addEventListener('mousedown', function () { expectsChoices(expects); });   // (signals added since: there too)
+      expects.addEventListener('focus', function () { expectsChoices(expects); });
+      expects.addEventListener('change', function () { expects.dataset.value = expects.value; });
       var colour = tr.querySelector('[data-signal-colour]'), place = tr.querySelector('[data-colour-button]');
       function show() {
         var name = tr.querySelector('[data-signal-name]').value || 'the signal';
@@ -50,7 +70,7 @@
       var tr = document.createElement('tr');
       tr.setAttribute('data-signal-row', '');
       tr.innerHTML = '<td><input data-signal-name aria-label="Signal" maxlength="100"></td>' +
-        '<td><input data-signal-expects list="signal-names" aria-label="What it expects" placeholder="itself"></td>' +
+        '<td><select data-signal-expects data-value="" aria-label="What it expects"><option value="">itself</option></select></td>' +
         '<td><input type="hidden" value="" data-signal-colour><span data-colour-button></span></td>' +
         '<td><button type="button" class="btn small ghost" data-remove-signal title="Take it away">✕</button></td>';
       table.appendChild(tr);

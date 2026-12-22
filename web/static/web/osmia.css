@@ -815,4 +815,10 @@ dialog.signal-colours td input[name=signal] { width: 140px; }
 .signal-group { margin-left: calc(var(--depth, 0) * 28px); }
 .signal-group .signal-group-name { font-weight: 700; min-width: 220px; }
 .signal-table input[data-signal-name] { width: 160px; }
-.signal-table input[data-signal-expects] { width: 240px; }
+.signal-table select[data-signal-expects] { width: 260px; }
+
+/* A harness's connector: the device pins it plugs into that no wire goes to, each its contact and signal, not connected */
+.pinout-drawing .pd-contact.pd-loose rect { stroke-dasharray: 3 2; fill: var(--panel); }
+.pinout-drawing .pd-contact.pd-loose .pd-num { fill: var(--muted); }
+.pinout-drawing .pd-loose-tag rect { stroke-dasharray: 3 2; }
+.pinout-drawing .pd-loose-tag .pd-tag-text { fill: var(--muted); font-style: italic; }

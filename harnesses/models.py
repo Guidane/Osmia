@@ -394,8 +394,28 @@ class HarnessVersion(Version):
 
 
 def signal_key(name):
-    """A signal's name as it is matched: without minding case or spaces ("can h" is "CAN H", "+24 V" is "+24V")."""
-    return ''.join(str(name or '').split()).upper()
+    """A signal's name as it is matched: without minding case, spaces or underscores ("can h" is "CAN_H", "+24 V" is
+    "+24V")."""
+    return ''.join(str(name or '').split()).replace('_', '').upper()
+
+
+def mate_name(name, known):
+    """What ``name`` expects at a wire's other end, by ``known`` (``mates()``): the Signals page's (TX: RX); else a known
+    signal in it swapped for its mate (TX1: RX1, UART1_TX: UART1_RX, Sensor TX: Sensor RX); else itself, as written."""
+    import re
+    name = str(name or '')
+    key = signal_key(name)
+    if not key:
+        return name
+    if key in known:
+        there = known[key]
+        return name if signal_key(there) == key else there
+    upper = name.upper()
+    for k in sorted((k for k, m in known.items() if signal_key(m) != k), key=len, reverse=True):
+        found = re.search(r'(?<![A-Z])' + re.escape(k) + r'(?![A-Z])', upper)
+        if found:
+            return name[:found.start()] + known[k] + name[found.end():]
+    return name
 
 
 class SignalGroup(models.Model):
@@ -445,9 +465,7 @@ class Signal(models.Model):
 def mate_of(name):
     """What a wire carrying ``name`` at one end carries at its other (the Signals page's: TX: RX, RX: TX, PWR: PWR); a
     signal Osmia doesn't know: the same."""
-    found = Signal.find(name)
-    there = found.mate().name if found else name
-    return name if signal_key(there) == signal_key(name) else there   # (itself: as it is written)
+    return mate_name(name, mates())
 
 
 def mates():
@@ -469,9 +487,7 @@ def far_label(wire, known=None):
         return wire.to_signal
     if not wire.signal:
         return ''
-    known = known if known is not None else mates()
-    there = known.get(signal_key(wire.signal), wire.signal)
-    return wire.signal if signal_key(there) == signal_key(wire.signal) else there   # (itself: as the wire writes it)
+    return mate_name(wire.signal, known if known is not None else mates())
 
 
 def colour_of(name):

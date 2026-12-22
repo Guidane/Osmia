@@ -83,3 +83,5 @@ dialog.add-device form { display: flex; flex-direction: column; height: 100%; }
 .diagram-pick-actions p { margin: 0; width: 100%; }
 .diagram-pick:not(.editing) .diagram-pick-actions { display: none; }
 .diagram-pick-actions[hidden], .diagram-pick-actions [hidden] { display: none; }
+/* the new harness popup: a pin whose signal meets none on the other side, listed, not connected */
+#connect tr.loose-pin td { color: var(--muted); font-style: italic; }

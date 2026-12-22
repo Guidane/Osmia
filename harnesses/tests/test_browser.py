@@ -228,7 +228,9 @@ class SignalsPageTests(BrowserTestCase):
         serial.get_by_role('button', name='＋ Signal').click()
         row = serial.locator('[data-signal-row]').last
         row.locator('[data-signal-name]').fill('SEND')
-        row.locator('[data-signal-expects]').fill('RX')
+        row.locator('[data-signal-expects]').click()                                    # (its choices under group headers)
+        expect(row.locator('[data-signal-expects] optgroup[label="Communication › Serial"]')).to_have_count(1)
+        row.locator('[data-signal-expects]').select_option('RX')
         row.locator('.wc-button').click()
         picker = page.locator('dialog.wc-picker')
         picker.locator('[data-wc-col="0"] [data-wc=orange]').click()

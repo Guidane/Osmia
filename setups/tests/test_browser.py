@@ -355,3 +355,63 @@ class DeleteInDiagramTests(BrowserTestCase):
             card.locator('[data-archive-harness]').click()                             # the harness itself archived
         self.assertFalse(Harness.objects.filter(pk=other['harness_id']).exists())
         self.see('is archived')
+
+
+class DeviceToDeviceSignalTests(BrowserTestCase):
+    """A harness drawn between two devices whose pins' signals were typed by hand (any case, spaces, a name of a
+    product's own) on one and picked from the signal popup on the other: each pin meets the one whose signal its own
+    expects (TX: RX, PWR: PWR, UART1_TX: UART1_RX), whatever their numbers; the wires take their signals' colours."""
+    def pins_page(self, device, connector):
+        from django.urls import reverse
+        return self.go(reverse('devices:pins', args=[device.pk, connector.pk]))
+
+    def test_typed_and_picked_signals_meet(self):
+        from devices.models import Connector, Device, Pin
+        from harnesses.models import Harness
+        a = Device.objects.create(number='A-1', name='Board A')
+        b = Device.objects.create(number='B-1', name='Board B')
+        ja, jb = Connector.objects.create(device=a, designator='J1'), Connector.objects.create(device=b, designator='J1')
+        for n in '123456':
+            Pin.objects.create(connector=ja, number=n)
+            Pin.objects.create(connector=jb, number=n)
+        Pin.objects.create(connector=ja, number='7', signal='SPARE')                     # one that meets nothing
+        page = self.pins_page(a, ja)                                                    # typed by hand
+        for n, typed in zip('123456', ['tx', 'Rx ', 'pwr', 'gnd', 'CAN H', 'Uart1_TX']):
+            page.locator(f'input[name="signal_{ja.pins.get(number=n).pk}"]').fill(typed)
+        with page.expect_navigation():
+            page.get_by_role('button', name='Save').click()
+        page = self.pins_page(b, jb)                                                    # picked from the popup
+        for n, (group, sig) in zip('12345', [('Ground', 'GND'), ('Power', 'PWR'), ('Serial', 'TX'), ('Serial', 'RX'), ('CAN', 'CAN_H')]):
+            field = page.locator(f'input[name="signal_{jb.pins.get(number=n).pk}"]')
+            field.locator('xpath=..').locator('[data-signal-pick]').click()
+            page.click(f'.purpose-finder [data-purpose-tree] button:text-is("{group}")')
+            page.click(f'.purpose-finder [data-purpose="{sig}"]')
+            expect(field).to_have_value(sig)
+        page.locator(f'input[name="signal_{jb.pins.get(number="6").pk}"]').fill('UART1_RX')
+        with page.expect_navigation():
+            page.get_by_role('button', name='Save').click()
+        setup = Setup.objects.create(name='Two boards')
+        ka = contents.place(setup, kind='device', device_id=a.pk, label='A', x=40, y=40)
+        kb = contents.place(setup, kind='device', device_id=b.pk, label='B', x=500, y=40)
+        page = self.go(setup.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        self.drag(page.locator(f'#diagram .sq[data-device="{ka}"][data-connector="{ja.pk}"]'),
+                  page.locator(f'#diagram .sq[data-device="{kb}"][data-connector="{jb.pk}"]'))
+        rows = page.locator('#connect tbody tr:not(.loose-pin)')
+        expect(rows).to_have_count(6)
+        expect(page.locator('#connect tr.loose-pin[data-loose-pin="a:7"]')).to_contain_text('not connected')   # said
+        offered = {r.locator('td').nth(1).inner_text(): r.locator('td').nth(2).inner_text() for r in rows.all()}
+        self.assertEqual(offered, {'1': '4', '2': '3', '3': '2', '4': '1', '5': '5', '6': '6'})   # each its mate
+        with page.expect_navigation():
+            page.click('#connect button.primary')
+        made = Harness.objects.get(setup=setup)
+        wires = {w.from_pin: (w.to_pin, w.signal, w.to_signal, w.colour) for w in made.wires.all()}
+        self.assertEqual(wires['1'], ('4', 'tx', '', ''))                               # TX meets RX: nothing more to say
+        self.assertEqual(wires['3'], ('2', 'pwr', '', 'red'))                           # its signal's colour (Signals page)
+        self.assertEqual(wires['4'], ('1', 'gnd', '', 'black'))
+        self.assertEqual(wires['6'][:3], ('6', 'Uart1_TX', ''))                         # a name of its own: UART1_RX expected there
+        self.assertEqual(contents.problems(setup), [])                                  # the setup's check is content
+        page = self.go(made.get_absolute_url())
+        expect(page.locator('.pd-label', has_text='UART1_RX')).to_have_count(1)        # at its other end
+        expect(page.locator('.pd-contact.pd-loose')).to_have_count(1)                   # the spare: its contact, not connected
+        expect(page.locator('.pd-loose-tag .pd-tag-text')).to_have_text('SPARE')
