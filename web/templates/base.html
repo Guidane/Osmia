@@ -30,23 +30,14 @@
 <header class="topbar">
   <details class="menu left hamburger">
     <summary title="Menu" aria-label="Menu">☰</summary>
-    <nav class="menu-panel">
-      <a href="{% url 'web:home' %}">🏠 Home</a>
-      <div class="label">Work</div>
-      <a href="{% url 'work:list' %}">Projects</a>
-      <a href="{% url 'web:docs' %}">Documentation</a>
-      <div class="label">Stock</div>
-      <a href="{% url 'records:stock' %}">Stock</a>
-      <a href="{% url 'inventory:definitions' %}">Item definitions</a>
-      <a href="{% url 'orders:list' %}">Orders</a>
-      <a href="{% url 'inventory:locations' %}">Locations</a>
-      <div class="label">Design</div>
-      <a href="{% url 'setups:list' %}">Setups</a>
-      <a href="{% url 'harnesses:list' %}">Harnesses</a>
-      <a href="{% url 'devices:list' %}">Devices</a>
-      <a href="{% url 'harnesses:signals' %}">Signals</a>
-      <div class="label">Equipment</div>
-      <a href="{% url 'records:assets' %}">Assets</a>
+    <nav class="menu-panel app-menu" aria-label="Apps">   {# the groups as icons in their colours, each its apps under it #}
+      <a class="app-home" href="{% url 'web:home' %}">🏠 Home</a>
+      <div class="app-menu-groups">
+        {% for g in app_groups %}<div class="app-menu-group" style="--group: {{ g.colour }}">
+          <a class="app-menu-tile" href="{{ g.url }}" data-group="{{ g.key }}"><span class="app-menu-icon">{{ g.icon }}</span><span class="label">{{ g.name }}</span></a>
+          {% for a in g.apps %}<a class="app-menu-app" href="{{ a.url }}">{{ a.name }}</a>{% endfor %}
+        </div>{% endfor %}
+      </div>
     </nav>
   </details>
   <a class="brand" href="{% url 'web:home' %}">Osmia</a>

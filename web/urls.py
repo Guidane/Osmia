@@ -6,6 +6,7 @@ app_name = 'web'
 
 urlpatterns = [
     path('', views.home, name='home'),
+    path('apps/<slug:key>/', views.group, name='group'),
     path('home/reports/', views.home_reports, name='home_reports'),
     path('files/<slug:kind>/<int:pk>/', files.upload, name='files'),
     path('files/<int:pk>/', files.file, name='file'),

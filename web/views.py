@@ -474,3 +474,13 @@ def reports(request):
     return render(request, 'web/reports.html', {'reports': shown[:300], 'kinds': Report.Kind.choices, 'kind': kind,
                                                 'all': bool(request.GET.get('all')),
                                                 'open_count': Report.objects.filter(done=False).count()})
+
+
+@login_required
+def group(request, key):
+    """A group of apps (Work, Stock, Design, Equipment): its page, the group's apps as tiles in its colour."""
+    from .groups import find
+    found = find(key)
+    if found is None:
+        raise Http404
+    return render(request, 'web/group.html', {'group': found})
