@@ -94,7 +94,7 @@ def _diagram(setup, rows, found):
                                                                                         'connectors__family__branches', 'connectors__branch__family__branches',
                                                                                         'connectors__definition__family__branches', 'connectors__definition__branch')}
     harnesses = {h.pk: h for h in Harness.objects.filter(pk__in={r['harness_id'] for r in rows.values() if r['harness_id']})
-                 .prefetch_related('ends')}
+                 .prefetch_related('ends', 'wires')}
     bad = {}   # each harness's key: what is wrong with it (its setup's say, and its own)
     for key, message in found:
         bad.setdefault(key, []).append(message)
@@ -110,7 +110,7 @@ def _diagram(setup, rows, found):
                                                    'mate': mating_name(c.used),
                                                    'side': c.side, 'along': c.along,
                                                    'pins_url': reverse('devices:pins', args=[d.pk, c.pk]),
-                                                   'pins': [[p.number, p.signal, p.wire_set, p.set_type if p.wire_set else '', p.description]
+                                                   'pins': [[p.number, p.signal, p.wire_set, p.set_type if p.wire_set else '', p.description, p.wire_group]
                                                             for p in c.ordered_pins()]} for c in d.connectors.all()]})
         elif row['kind'] == 'harness' and row['harness_id'] in harnesses:
             h = harnesses[row['harness_id']]
@@ -118,7 +118,9 @@ def _diagram(setup, rows, found):
             out['harnesses'].append({'key': key, 'id': h.pk, 'number': h.number, 'name': h.name, 'url': h.get_absolute_url(),
                                      'bad': bool(said), 'said': said, 'handles': row['handles'],
                                      'ends': [{'id': str(e.pk), 'designator': e.designator, 'device': contents.spot(row['ends'].get(str(e.pk)))[0],
-                                               'connector': contents.spot(row['ends'].get(str(e.pk)))[1]} for e in h.ends.all()]})
+                                               'connector': contents.spot(row['ends'].get(str(e.pk)))[1],
+                                               'used': sorted({w.from_pin for w in h.wires.all() if w.from_end_id == e.pk} |
+                                                              {w.to_pin for w in h.wires.all() if w.to_end_id == e.pk})} for e in h.ends.all()]})
     _ghosts(setup, rows, out)
     return out
 

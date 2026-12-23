@@ -11,7 +11,7 @@
   <span class="spacer"></span>
   <a class="btn" href="?export=1">⬇ CSV</a>
   <a class="btn" href="?json=1">⬇ JSON</a>
-  <a class="btn" href="?pdf=1" target="_blank" rel="noopener" title="The harness on paper: pinout, bundle, wire list, bill of materials, notes">⬇ PDF</a>
+  <a class="btn" href="?pdf=1" target="_blank" rel="noopener" title="The harness on paper: its lengths, pinout, wire list, bill of materials, notes">⬇ PDF</a>
   <a class="btn" href="{% url 'harnesses:edit' harness.pk %}">Change</a>
 </div>
 
@@ -20,7 +20,6 @@
 <div class="browser top-tabs" data-sections>
   <nav class="card browser-tree" aria-label="{{ harness.number }}">
     <a href="#pinout" data-section="pinout"><span>Pinout</span><span class="muted small">{{ wire_count }}</span></a>
-    <a href="#bundle" data-section="bundle"><span>Bundle</span><span class="muted small">{{ drawing.bundle.marks|length }}</span></a>
     <a href="#wires" data-section="wires"><span>Wire list</span><span class="muted small">{{ wire_count }}</span></a>
     <a href="#bom" data-section="bom"><span>BOM</span><span class="muted small">{{ bom.rows|length }}</span></a>
     <a href="#versions" data-section="versions"><span>Versions</span><span class="muted small">{{ versions|length }}</span></a>
@@ -30,16 +29,9 @@
   <div class="browser-middle">
     <div data-panel="pinout" data-wide="notes">
       <section class="card flush">
+        <svg class="lengths-strip" id="lengths-strip" role="img" aria-label="The lengths: each connector's, the bundle's"></svg>
         <div class="pinout-draw" id="pinout-draw" data-url="{% url 'harnesses:pinout_draw' harness.pk %}" data-csrf="{{ csrf_token }}"><div class="set-chips" id="set-chips"></div><svg id="pinout-drawing" class="pinout-drawing" role="img" aria-label="The pinout drawn"></svg></div>
         {{ drawing|json_script:"pinout-data" }}{{ family_picker }}
-      </section>
-    </div>
-
-    <div data-panel="bundle" data-wide hidden>
-      <section class="card flush">
-        <div class="bundle-view" id="bundle-view"><div class="set-chips"></div><svg class="bundle-lines" role="img" aria-label="The bundle"></svg>
-          <div class="bundle-draw"><svg class="bundle-drawing" role="img" aria-label="The trunk"></svg></div></div>
-        <datalist id="definitions">{% for number, description in definition_numbers %}<option value="{{ number }}">{{ description }}</option>{% endfor %}</datalist>
       </section>
     </div>
 
@@ -127,7 +119,7 @@
   </aside>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{% fresh 'harnesses/purposes.js' %}"></script><script src="{% fresh 'harnesses/pinout.js' %}"></script><script src="{% fresh 'harnesses/bundle.js' %}"></script><script>
+{% block scripts %}<script src="{% fresh 'harnesses/purposes.js' %}"></script><script src="{% fresh 'harnesses/pinout.js' %}"></script><script>
   var COLOURS = WireColours.HEX;   // (a striped one: WireColours.paint)
   (function () {   // the Wire card: the details of each wire picked in the pinout
     var body = document.querySelector('[data-wire-detail-body]'), card = document.querySelector('[data-wire-detail]');
@@ -218,11 +210,21 @@
       });
     });
   })();
-  var drawn = document.getElementById('pinout-data'), pinout = null, bundle = null;
-  if (drawn) {   // the pinout and the bundle drawn from the same, each told when the other changes it
-    var start = JSON.parse(drawn.textContent), place = document.getElementById('pinout-draw');
-    pinout = Pinout.mount(place, start, COLOURS, function (d) { if (bundle) bundle.update(d); });
-    bundle = Bundle.mount(document.getElementById('bundle-view'), JSON.parse(drawn.textContent),
-                          { url: place.dataset.url, csrf: place.dataset.csrf, onData: function (d) { if (pinout) pinout.update(d); } });
+  var drawn = document.getElementById('pinout-data'), pinout = null;
+  if (drawn) {   // the pinout, and the lengths over it (redrawn with it)
+    var start = JSON.parse(drawn.textContent), place = document.getElementById('pinout-draw'), strip = document.getElementById('lengths-strip');
+    function setLength(end, mm) {
+      var body = new FormData();
+      body.append('action', 'length'); body.append('mm', mm);
+      if (end !== null) body.append('end', end);
+      fetch(place.dataset.url, { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-CSRFToken': place.dataset.csrf } })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) { if (!res.ok) { alert(res.j.error || 'That can\'t be.'); return; } if (pinout) pinout.update(res.j); lengths(res.j); });
+    }
+    var last = start;
+    function lengths(d) { last = d; Pinout.lengths(strip, d, setLength); }
+    pinout = Pinout.mount(place, start, COLOURS, lengths);
+    lengths(start);
+    window.addEventListener('resize', function () { lengths(last); });
   }
 </script><script src="{% fresh 'web/sections.js' %}"></script>{% endblock %}

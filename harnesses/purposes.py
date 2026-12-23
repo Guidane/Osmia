@@ -15,7 +15,10 @@ PURPOSES = [
         ('Ethernet', ['TD+', 'TD-', 'RD+', 'RD-']),
     ]),
     ('I/O', ['IN', 'OUT', 'AIN', 'AOUT', 'SIG', 'EN', 'RESET']),
+    ('Unassigned', ['N/C']),
 ]
+
+NOT_CONNECTED = 'N/C'   # a contact assigned nothing: never matched to another, drawn not connected
 
 # one way each: a send expects the receive at the wire's other end (the other way follows); the rest: the same
 EXPECTS = [('TX', 'RX'), ('RTS', 'CTS'), ('DTR', 'DSR'), ('TX+', 'RX+'), ('TX-', 'RX-'), ('TD+', 'RD+'), ('TD-', 'RD-'),

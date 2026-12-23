@@ -9,7 +9,7 @@ class MenuTests(BrowserTestCase):
         menu, user = page.locator('details.hamburger'), page.locator('details.menu:not(.hamburger)')
         page.click('details.hamburger summary')
         expect(menu).to_have_attribute('open', '')
-        page.click('details.hamburger .app-menu-groups')                         # inside: stays open
+        page.click('details.hamburger .app-menu', position={'x': 3, 'y': 3})   # inside (its edge, not an icon): stays open
         expect(menu).to_have_attribute('open', '')
         page.mouse.click(700, 600)                                               # outside
         expect(menu).not_to_have_attribute('open', '')
@@ -26,7 +26,7 @@ class MenuTests(BrowserTestCase):
         page.click('details.hamburger summary')
         page.click('details.hamburger .app-menu-tile[data-group="design"]')
         page.wait_for_load_state('networkidle')
-        expect(page.locator('.group-head h1')).to_have_text('Design')
+        expect(page.locator('.group-title h1')).to_contain_text('Design')
         with page.expect_navigation():
-            page.locator('a.group-app', has=page.locator('.group-app-name', has_text='Harnesses')).click()
+            page.locator('.group-rail a.rail-app', has_text='Harnesses').click()          # from the group's navbar
         self.assertIn('/harnesses/', page.url)

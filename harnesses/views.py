@@ -287,6 +287,18 @@ def _wire_rows(wires):
     return out
 
 
+def device_signals(harness):
+    """The signals of the device pins ``harness``'s ends plug into (in a setup's diagram): {end id: {pin: signal}}."""
+    from devices.models import Connector
+    plugged = {}
+    for placement in harness.placements.all():
+        for end_id, value in (placement.ends or {}).items():
+            if isinstance(value, (list, tuple)) and len(value) > 1 and value[1]:
+                plugged.setdefault(int(end_id), value[1])
+    pins = {c.pk: {p.number.lower(): p.signal for p in c.pins.all()} for c in Connector.objects.filter(pk__in=set(plugged.values())).prefetch_related('pins')}
+    return {end: pins.get(c, {}) for end, c in plugged.items()}
+
+
 def paper_sheet(item):
     """One harness on paper (``print.html``): its drawing, wire list, bill of materials, what is wrong with it."""
     wires = item.ordered_wires()
@@ -348,6 +360,14 @@ def _splices(wires, harness=None):
                 key = f'{end.designator}:{pin}'
                 seen[key] = seen.get(key, 0) + 1
     return [k for k, n in seen.items() if n > 1 or k.lower() in leads]
+
+
+def _sides(harness):
+    """Each end's side as drawn ({end id: 'left' | 'right'}): the one it was added on; else the first left, the rest right."""
+    out = {}
+    for i, end in enumerate(harness.ends.order_by('position', 'pk')):
+        out[end.pk] = end.side or ('left' if i == 0 else 'right')
+    return out
 
 
 def _path(a, b):
@@ -524,6 +544,9 @@ def _drawing(harness, wires):
                     pins.setdefault(pin, '')
         numbers = sorted(pins, key=pin_order)
         device = devices.get(plugged.get(str(end.pk)))   # the device connector's pins no wire goes to: drawn, not connected
+        if device:   # each contact's signal: the device pin's it plugs into (its label at that end, as the device has it)
+            theirs = {p.number.lower(): p.signal for p in device.pins.all()}
+            pins = {n: theirs.get(n.lower(), '') for n in pins}
         wired = {n.lower() for n in numbers}
         loose = [[p.number, p.signal] for p in device.ordered_pins() if p.number.lower() not in wired] if device else []
         face = face_of(end.used)
@@ -676,6 +699,28 @@ def pinout_draw(request, pk):
                     setattr(sp, field, value)
                     sp.save(update_fields=[field])
         return JsonResponse(_drawing(item, item.ordered_wires()))
+    if action == 'length':   # the lengths drawing: the bundle's length, or a connector's (its branch to the bundle); the
+        try:                 # connectors break out at its ends (left at 0, right at its length); each wire's length from them
+            with transaction.atomic():
+                value = _mm(post.get('mm'), 'The length', 'length')
+                if post.get('end'):
+                    end = get_object_or_404(HarnessEnd, pk=post.get('end'), harness=item)
+                    end.reach = value
+                    end.save(update_fields=['reach'])
+                else:
+                    item.trunk = value
+                    item.save(update_fields=['trunk'])
+                sides = _sides(item)
+                for end in item.ends.all():
+                    end.along = (item.trunk or 0) if sides.get(end.pk) == 'right' else 0
+                    end.save(update_fields=['along'])
+                for w in item.ordered_wires():
+                    length = _path(w.from_end, w.to_end)
+                    if length is not None and w.length != length:
+                        Wire.objects.filter(pk=w.pk).update(length=length)
+        except ValidationError as exc:
+            return JsonResponse({'error': ' '.join(exc.messages)}, status=400)
+        return JsonResponse(_drawing(item, item.ordered_wires()))
     if action in ('trunk', 'end_place'):   # the Bundle tab: the trunk's length; where a connector breaks out, its branch
         try:
             with transaction.atomic():
@@ -725,7 +770,15 @@ def pinout_draw(request, pk):
         if a == b and from_pin.lower() == to_pin.lower():
             return JsonResponse({'error': 'A loopback goes to another pin.'}, status=400)
         lead = (lead_colours(a) or {}).get(from_pin) or (lead_colours(b) or {}).get(to_pin) or ''   # from a wire lead: its colour
-        Wire.objects.create(harness=item, from_end=a, from_pin=from_pin, to_end=b, to_pin=to_pin, colour=wire_colour(lead))
+        wire = Wire(harness=item, from_end=a, from_pin=from_pin, to_end=b, to_pin=to_pin, colour=wire_colour(lead))
+        device = device_signals(item)   # plugged into devices: its signals theirs (TX at one end, what meets it at the other)
+        sa, sb = device.get(a.pk, {}).get(from_pin.lower(), ''), device.get(b.pk, {}).get(to_pin.lower(), '')
+        if sa or sb:
+            from setups.contents import signal_pair
+            for field, value in signal_pair(sa, sb).items():
+                setattr(wire, field, value)
+            take_signal_colour(wire)
+        wire.save()
     else:   # one wire; or (its gauge, colour, purpose, taken away) all a splice's wires, from its own row
         ids = [n for n in str(post.get('wire') or '').split(',') if n.strip().isdigit()]
         wires = list(item.wires.filter(pk__in=ids))

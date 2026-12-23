@@ -12,8 +12,24 @@
   <a class="btn" href="{% url 'devices:edit' device.pk %}">Change</a>
 </div>
 
-<div class="browser" data-param="{% if show == 'assets' %}asset{% else %}c{% endif %}">
-  {% include "web/_tree_nav.html" with label=device.number %}
+<div class="browser{% if show == 'connector' %} wide device-connector{% endif %}" data-param="{% if show == 'assets' %}asset{% else %}c{% endif %}">
+  {% if show == 'connector' %}<div class="device-left">   {# a connector open: its card, the device's Save, then the tree #}
+    <section class="card device-connector-card" data-connector-card>{% include "devices/_connector.html" with connector=picked %}</section>
+    <section class="card device-save" data-device-save>
+      <div class="card-head"><h3>Save</h3><span class="spacer"></span>{% if device.version %}<span class="badge{% if not changed %} ok{% endif %}">v{{ device.version }}{% if changed %} + changes{% endif %}</span>{% endif %}</div>
+      <div class="pad">
+        <p class="small muted">{% if not versions %}Not saved as a version yet.{% elif changed %}Changed since v{{ device.version }}.{% else %}As saved in v{{ device.version }}.{% endif %}</p>
+        {% if changed or not versions %}<form method="post" action="{% url 'devices:save_version' device.pk %}" class="device-save-form">{% csrf_token %}
+          <input type="text" name="note" placeholder="What changed (optional)" maxlength="300" aria-label="What changed">
+          <button class="btn primary">Save as v{{ device.version|add:1 }}</button></form>
+        {% else %}<div class="device-save-form"><button class="btn" disabled title="Nothing changed since v{{ device.version }}">Nothing new to save</button></div>{% endif %}
+        {% if versions %}<table class="list compact">{% for v in versions|slice:":5" %}<tr><td><a href="{% url 'devices:version' device.pk v.number %}">v{{ v.number }}</a></td>
+          <td class="small">{{ v.note }}</td><td class="small muted nowrap">{{ v.created_at|date:"j M" }}</td></tr>{% endfor %}</table>{% endif %}
+      </div>
+    </section>
+    {% include "web/_tree_nav.html" with label=device.number %}
+  </div>
+  {% else %}{% include "web/_tree_nav.html" with label=device.number %}{% endif %}
 
   <div class="browser-middle">
   {% if show == 'connector' %}
@@ -57,9 +73,8 @@
   {% endif %}
   </div>
 
-  <aside class="card browser-detail" data-detail>
-  {% if show == 'connector' %}{% include "devices/_connector.html" with connector=picked %}
-  {% elif row_brief %}{% include "devices/_connector.html" with connector=row_brief.connector pins=row_brief.pins ends=row_brief.ends face=row_brief.face %}
+  {% if show != 'connector' %}<aside class="card browser-detail" data-detail>
+  {% if row_brief %}{% include "devices/_connector.html" with connector=row_brief.connector pins=row_brief.pins ends=row_brief.ends face=row_brief.face %}
   {% elif asset_brief %}{% include "records/_brief.html" with record=asset_brief.record attributes=asset_brief.attributes events=asset_brief.events %}
   {% elif show == 'assets' %}<p class="muted small pad">Pick an asset to see it here.</p>
   {% else %}
@@ -82,13 +97,14 @@
     </div>
     {% include "web/_notes.html" with notes=device.notes owner=device %}{% side device %}
   {% endif %}
-  </aside>
+  </aside>{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}<script src="{% fresh 'harnesses/pinout.js' %}"></script><script src="{% fresh 'web/browser.js' %}"></script><script>
 (function () {   // the connector's face in the details; a pin pointed at (on the face or in the table) lights up in both
   function draw() {
-    var svg = document.querySelector('[data-detail] svg[data-face]'), data = document.querySelector('[data-detail] #connector-face');
+    var where = document.querySelector('[data-connector-card]') || document.querySelector('[data-detail]');   // (its card on the left)
+    var svg = where && where.querySelector('svg[data-face]'), data = where && where.querySelector('#connector-face');
     if (!svg || !data) return;
     var face = JSON.parse(data.textContent);
     function light(pin, on) {

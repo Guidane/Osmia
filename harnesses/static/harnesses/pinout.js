@@ -362,7 +362,8 @@
         if (!editing) { if (left) x0 = x1 - f.w - 16; else x1 = x0 + f.w + 16; }   // its box close round its face (editing: room
         // for its tools)
         if (b) b.rect.style.display = 'none';   // (drawn here, with its name)
-        var fx = (x0 + x1 - f.w) / 2, fy = (top + HEAD + low - TOOLS - f.h) / 2;
+        var fx = (x0 + x1 - f.w) / 2, fy = fb.top + 8 + HEAD;   // (at the top of its box, where its room was kept: not
+        // halfway down a long box of a connector whose contacts go on far below)
         // its name on top, in a box of its own reaching over its contacts; that box and its own one outline
         var named = e.designator + (e.what ? ' · ' + e.what : '') + (f.single ? ' x' + e.pins.length : ''), NH = 28;   // (one
         // contact: how many of it)
@@ -517,9 +518,10 @@
         return Math.max((long || label.length * 6.6) + 10, 24) + 4;
       }
       var reach = { left: 0, right: 0 }, BOX = 76;   // editing: a box's width (and its gap)
-      function labelOf(r, left) {   // what a wire carries at that end: its signal at its own end, at the other its
-        var w = r.w;                 // to_signal, else what its signal expects there (the Signals page's: TX: RX)
-        return (left !== !!r.flip) ? w.signal || '' : w.signal || w.to_signal ? w.to_label || '' : '';
+      function labelOf(r, left) {   // what a wire carries at that end: the device pin's it plugs into there (as the
+        var w = r.w, at = left ? r.a : r.b, theirs = at && at.end !== null && signal[at.end + ':' + at.pin];   // device has it);
+        if (theirs) return theirs;   // else its signal at its own end, at the other its to_signal, else what its signal expects
+        return (left !== !!r.flip) ? w.signal || '' : w.signal || w.to_signal ? w.to_label || '' : '';   // there (TX: RX)
       }
       function tagsOf(r, left) {   // how far a row's tags (editing: its boxes) reach on that side
         if (editing) return left ? 2 * BOX : !r.loop && !spliceOf(r, false) ? BOX : 0;   // (right: its label at that end)
@@ -690,7 +692,29 @@
       var NAMED = editing ? 0 : 18;   // viewing: room above a group's rows for its name tag
       var SHIELDED = 14;   // room above and below a shielded set: its ellipses, how much is out of the shield
       var APART = editing ? 14 : 0;   // editing: room between one set (or wire on its own) and the next
-      list.forEach(function (g) {
+      var lastOf = {}, looseDone = {};   // each connector's last group: its not connected contacts right under it
+      list.forEach(function (g, gi) { lastOf[g.left] = gi; if (!g.same && g.right !== undefined) lastOf[g.right] = gi; });
+      function drawLoose(e, top) {   // the device pins it plugs into that no wire goes to: their contacts, each with its
+        looseDone[e.id] = true;      // signal, not connected (below its wires); where they end, else null. Editing only:
+        if (!editing) return null;   // viewing (and on paper) just the wires
+        var loose = (e.loose || []).filter(function (p) { return !splicedAt[e.id + ':' + p[0]]; });
+        if (!loose.length || side[e.id] === undefined) return null;
+        var on = side[e.id] === 'right' ? 'right' : 'left', L = on === 'left', y0 = top;
+        if (beside[on].id !== e.id) y0 = Math.max(y0, beside[on].until + GAP);
+        if (!faced[e.id]) { faced[e.id] = true; beside[on] = { id: e.id, until: y0 + drawFace(e, y0) }; }
+        loose.forEach(function (p, i) {
+          var yy = y0 + i * ROW, at = contact({ end: e.id, pin: p[0] }, L, yy);
+          var last = svg.querySelectorAll('.pd-contact');
+          if (last.length) last[last.length - 1].classList.add('pd-loose');
+          tag(at + (L ? 6 : -6), yy, p[1] || 'N/C', L ? 1 : -1, 'pd-label pd-loose-tag', 'loose-' + e.id + '-' + p[0]);
+          if (p[1]) el('title', {}, over.lastChild).textContent = p[1] + ': N/C (not connected)';
+        });
+        var bottom = (loose.length - 1) * ROW + C;
+        frame(on, e.id, y0 - C - 6, y0 + bottom + 6);
+        beside[on] = { id: e.id, until: Math.max(beside[on].until, y0 + bottom) };
+        return y0 + bottom;
+      }
+      list.forEach(function (g, gi) {
         var y0 = y, n = g.loop ? loopRows(g) : g.rows.length + (g.stubs ? g.stubs.length : 0), bottom = n ? (n - 1) * ROW + C : 0;
         var at = [], off = 0, was = null, wasShielded = null, wasSet = null;   // each row's place down from the first (more
         function next(r) {   // where a group starts, round a shielded set, editing: between sets)
@@ -747,24 +771,16 @@
           if (b[2]) frame(b[0], b[1], y0 - C - 6, y0 + bottom + 6);
         });
         y = y0 + bottom + GAP;
-      });
-      data.ends.forEach(function (e) {   // the device pins it plugs into that no wire goes to: their contacts, each with
-        var loose = (e.loose || []).filter(function (p) { return !splicedAt[e.id + ':' + p[0]]; });   // its signal, not connected
-        if (!loose.length || side[e.id] === undefined) return;
-        var on = side[e.id] === 'right' ? 'right' : 'left', L = on === 'left', y0 = y;
-        if (beside[on].id !== e.id) y0 = Math.max(y0, beside[on].until + GAP);
-        if (!faced[e.id]) { faced[e.id] = true; beside[on] = { id: e.id, until: y0 + drawFace(e, y0) }; }
-        loose.forEach(function (p, i) {
-          var yy = y0 + i * ROW, at = contact({ end: e.id, pin: p[0] }, L, yy);
-          var last = svg.querySelectorAll('.pd-contact');
-          if (last.length) last[last.length - 1].classList.add('pd-loose');
-          var t = tag(at + (L ? 6 : -6), yy, p[1] || 'not connected', L ? 1 : -1, 'pd-label pd-loose-tag', 'loose-' + e.id + '-' + p[0]);
-          if (p[1]) el('title', {}, over.lastChild).textContent = p[1] + ': not connected';
+        var lowest = null;   // a connector's last group: its not connected contacts right under it, in its box
+        [g.left].concat(g.same ? [] : [g.right]).forEach(function (id) {
+          if (id === undefined || lastOf[id] !== gi || looseDone[id]) return;
+          var low = drawLoose(byId[id], y0 + bottom + ROW);
+          if (low !== null) lowest = Math.max(lowest === null ? low : lowest, low);
         });
-        var bottom = (loose.length - 1) * ROW + C;
-        frame(on, e.id, y0 - C - 6, y0 + bottom + 6);
-        beside[on] = { id: e.id, until: Math.max(beside[on].until, y0 + bottom) };
-        y = y0 + bottom + GAP;
+        if (lowest !== null) y = Math.max(y, lowest + GAP);
+      });
+      Object.keys(byId).forEach(function (id) {   // a connector without a wire of its own: its not connected contacts
+        if (!looseDone[id]) { var low = drawLoose(byId[id], y); if (low !== null) y = low + GAP; }
       });
       y = Math.max(y, beside.left.until + GAP, beside.right.until + GAP);
       Object.keys(faceBox).forEach(function (id) { paintFace(byId[id]); });
@@ -1438,5 +1454,48 @@
     });
   }
 
-  window.Pinout = { mount: mount, face: drawFace };
+  // The lengths: each connector on its side, its branch (its length) to the bundle, the bundle across (its length);
+  // two connectors: one line between them, the length. ``onSet(end id or null, mm)``: a length clicked to change (editing).
+  function drawLengths(svg, data, onSet) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var ends = data.ends || [], bundle = data.bundle || {}, sides = { left: [], right: [] };
+    ends.forEach(function (e, i) { sides[e.side === 'right' || (!e.side && i > 0) ? 'right' : 'left'].push(e); });
+    if (ends.length < 2) { svg.style.display = 'none'; return; }
+    svg.style.display = '';
+    var W = Math.max(svg.parentNode.clientWidth - 20, 420), ROWH = 26, rows = Math.max(sides.left.length, sides.right.length);
+    var H = rows * ROWH + 26, mid = H / 2 + 4, two = ends.length === 2, BOXW = 70;
+    var xa = two ? BOXW + 20 : W * 0.32, xb = two ? W - BOXW - 20 : W * 0.68;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('height', H);
+    function label(x, y, value, what, end) {
+      var g = el('g', { class: 'len-tag' + (value ? '' : ' empty'), 'data-length': end === null ? 'bundle' : end }, svg);
+      var t = text(g, x, y + 4, (what ? what + ' ' : '') + (value ? value + ' mm' : '— mm'), 'len-text'), w = 0;
+      try { w = t.getComputedTextLength(); } catch (err) { /* not drawn yet */ }
+      w = (w || 60) + 12;
+      g.insertBefore(el('rect', { x: x - w / 2, y: y - 9, width: w, height: 18, rx: 9 }), t);
+      el('title', {}, g).textContent = (end === null ? (two ? 'The length between the two' : 'The bundle: how long its wires run together')
+                                       : 'This connector\'s branch: from the bundle to it') + (onSet ? ' (Edit: click to change)' : '');
+      g.addEventListener('click', function () {
+        if (!onSet || !document.querySelector('.pinout-drawing.editing')) return;   // (editing only)
+        var v = window.prompt((end === null ? (two ? 'Length between them' : 'Bundle length') : 'Branch length') + ' (mm)', value || '');
+        if (v !== null) onSet(end, v.trim());
+      });
+    }
+    ['left', 'right'].forEach(function (on) {
+      var L = on === 'left', list = sides[on], top = mid - (list.length - 1) * ROWH / 2;
+      list.forEach(function (e, i) {
+        var y = top + i * ROWH, bx = L ? 6 : W - 6 - BOXW;
+        el('rect', { x: bx, y: y - 10, width: BOXW, height: 20, rx: 4, class: 'len-box' }, svg);
+        text(svg, bx + BOXW / 2, y + 4, e.designator, 'len-name');
+        if (two) return;
+        var x0 = L ? bx + BOXW : bx, x1 = L ? xa : xb;
+        el('path', { d: 'M' + x0 + ',' + y + ' C' + (x0 + x1) / 2 + ',' + y + ' ' + (x0 + x1) / 2 + ',' + mid + ' ' + x1 + ',' + mid, class: 'len-branch' }, svg);
+        label((x0 + x1) / 2, y, e.reach, '', e.id);
+      });
+    });
+    el('line', { x1: xa, y1: mid, x2: xb, y2: mid, class: two ? 'len-branch' : 'len-bundle' }, svg);
+    label((xa + xb) / 2, mid, bundle.trunk, two ? '' : 'bundle', null);
+  }
+
+  window.Pinout = { mount: mount, face: drawFace, lengths: drawLengths };
 })();

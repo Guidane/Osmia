@@ -22,12 +22,12 @@
   function least(d) {   // the smallest a box can be: room for the squares on its sides
     var n = { top: 0, right: 0, bottom: 0, left: 0 };
     (d.connectors || []).forEach(function (c) { n[c.side || c.auto || 'right'] += 1; });
-    return { w: Math.max(90, 30 + 56 * Math.max(n.top, n.bottom)), h: Math.max(44, 22 + 30 * Math.max(n.left, n.right)) };
+    return { w: Math.max(90, 30 + 56 * Math.max(n.top, n.bottom)), h: Math.max(48, 24 + 38 * Math.max(n.left, n.right)) };
   }
   function size(d) {   // its box: as sized by hand (never smaller than its squares need), else as they need
     var m = least(d);
     if (d.w || d.h) return { w: Math.max(m.w, d.w || 0), h: Math.max(m.h, d.h || 0) };
-    return { w: Math.max(170, m.w), h: Math.max(64, m.h) };
+    return { w: Math.max(170, m.w), h: Math.max(70, m.h) };
   }
 
   function spot(d, c) {   // where a connector's square sits: {x, y, nx, ny} (ny, nx: outwards)
@@ -46,7 +46,7 @@
     var s = size(d), best = null;
     [['top', d.x, d.y, d.x + s.w, d.y], ['bottom', d.x, d.y + s.h, d.x + s.w, d.y + s.h],
      ['left', d.x, d.y, d.x, d.y + s.h], ['right', d.x + s.w, d.y, d.x + s.w, d.y + s.h]].forEach(function (e) {
-      var horizontal = e[2] !== e[1], length = horizontal ? s.w : s.h;
+      var horizontal = e[2] === e[4], length = horizontal ? s.w : s.h;   // (top and bottom run across: their y the same)
       var along = Math.min(Math.max(((horizontal ? p.x - e[1] : p.y - e[2]) / length), 0.08), 0.92);
       var x = horizontal ? e[1] + along * length : e[1], y = horizontal ? e[2] : e[2] + along * length;
       var far = Math.hypot(p.x - x, p.y - y);
@@ -176,17 +176,20 @@
       });
       data.devices.forEach(function (d) {
         d.connectors.forEach(function (c) {
-          var at = spot(d, c), w = Math.max(24, 12 + c.designator.length * 7), on = used[d.key + ':' + c.id];
+          var at = spot(d, c), w = 30, on = used[d.key + ':' + c.id];   // (a square; a long name squeezed into it)
           var sq = el('g', { class: 'sq' + (on ? ' on ' + on : '') + (d.ghost ? ' ghost' : ''), 'data-device': d.key, 'data-connector': c.id }, squares);
           if (d.ghost) { el('title', {}, sq).textContent = c.designator + ' · ' + d.said; }
           else el('title', {}, sq).textContent = c.designator + (c.name ? ' ' + c.name : '') + ': ' + c.pins.length + ' pin' + (c.pins.length === 1 ? '' : 's');
-          el('rect', { x: at.x - w / 2, y: at.y - 10, width: w, height: 20, rx: 3 }, sq);
-          text(sq, at.x, at.y + 4, c.designator, 'sq-label');
+          el('rect', { x: at.x - w / 2, y: at.y - w / 2, width: w, height: w, rx: 3 }, sq);
+          var label = text(sq, at.x, at.y + 4, c.designator, 'sq-label');
+          if (c.designator.length > 4) { label.setAttribute('textLength', w - 4); label.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
         });
       });
     }
 
-    function match(a, b) {   // the wires between two connectors: [pin of a, pin of b, signal, set] by signal, else by number
+    function match(a, b, usedA, usedB, forced) {   // the wires between two connectors: [pin of a, pin of b, signal, set] by
+      // signal, else by number; ``usedA``/``usedB``: the contacts a harness plugged in there uses already ({pin: true}): not
+      // again; ``forced``: a group of a's to the group of b's picked for it ({input: 'channel 2'}), its pins first
       var taken = {}, out = [];
       var key = function (s) { return String(s || '').replace(/[\s_]+/g, '').toUpperCase(); };   // (as harnesses.models.signal_key)
       var name = function (p) { return key(p[1]); };
@@ -201,16 +204,38 @@
         }
         return n;
       };
-      a.pins.forEach(function (pa) {
-        var free = b.pins.filter(function (pb) { return !taken[pb[0]]; });
-        var pb = name(pa) && free.find(function (p) { return name(p) === mate(pa[1]); });
-        if (!pb) pb = free.find(function (p) { return p[0] === pa[0] && (!name(pa) || !name(p)); });
+      var nc = function (p) { return /^(N\/?C|N\.C\.|NOTCONNECTED)$/.test(name(p)); };   // assigned nothing: never matched
+      var free = function (pins, used) { return pins.filter(function (p) { return !nc(p) && !(used || {})[p[0].toLowerCase()]; }); };
+      forced = forced || {};
+      var picked = function (p) { return (p[5] || '') in forced && !!p[5]; };
+      var mine = free(a.pins, usedA), theirs = free(b.pins, usedB), groupOf = {};
+      mine = mine.filter(picked).concat(mine.filter(function (p) { return !picked(p); }));   // (the picked ones first)
+      var grouped = b.pins.some(function (p) { return p[5]; });
+      var bare = !a.pins.concat(b.pins).some(function (p) { return name(p); });   // pins whose signals were never given: by number
+      mine.forEach(function (pa) {   // each pin to a free one whose signal it expects; a group of pins kept to one group there
+        var left = theirs.filter(function (pb) { return !taken[pb[0]]; });
+        var fits = name(pa) ? left.filter(function (p) { return name(p) === mate(pa[1]); }) : [];
+        var g = pa[5] || '', wanted = groupOf[g];
+        if (g && !forced[g] && grouped) return;   // a group's pins: only to the group the user picked for it (none: no
+                                                  // wires); by signal when there are no groups there to pick
+        if (g && g in forced) {   // only into the group picked for it
+          wanted = forced[g];
+          var into = function (p) { return (p[5] || '') === wanted; };
+          fits = fits.filter(into); left = left.filter(into);
+        }
+        var pb = (wanted !== undefined && fits.find(function (p) { return (p[5] || '') === wanted; })) || fits[0];
+        if (!pb && bare) pb = left.find(function (p) { return p[0] === pa[0]; });   // (no signals anywhere: by number)
         if (!pb) return;
+        if (g && wanted === undefined) groupOf[g] = pb[5] || '';
         taken[pb[0]] = true;
         var set = pa[2] ? pa : pb;
-        out.push([pa[0], pb[0], pa[1] || pb[1], set[2] ? set[2] + ' · ' + set[3].toLowerCase() : '']);
+        out.push([pa[0], pb[0], pa[1] || '', pb[1] || '', set[2] ? set[2] + ' · ' + set[3].toLowerCase() : '',
+                  pa[5] || '', pb[5] || '']);   // (pins, signals, set, groups)
       });
-      return out;
+      var first = {};   // a group's wires together (where its first one is), so its name is said once
+      out.forEach(function (w, i) { if (!(w[5] in first)) first[w[5]] = i; });
+      return out.map(function (w, i) { return [first[w[5]], i, w]; })
+        .sort(function (x, y) { return x[0] - y[0] || x[1] - y[1]; }).map(function (x) { return x[2]; });
     }
 
     function plugged(d, c) {   // the harness (and its end) plugged into a device's connector already, if one is
@@ -250,33 +275,103 @@
       }
       side(pa, 'a', a);
       side(pb, 'b', b);
-      var body = box.querySelector('tbody'), wires = match(a.c, b.c);
+      var usedOf = function (p) { var u = {}; (p ? p.end.used || [] : []).forEach(function (n) { u[String(n).toLowerCase()] = true; }); return u; };
+      var body = box.querySelector('tbody'), forced = {};   // (forced: the group there the user picked for each group here)
+      var targets = [];   // the other side's groups, in its pin order: what a group here can be sent to
+      b.c.pins.forEach(function (p) { if (p[5] && targets.indexOf(p[5]) < 0) targets.push(p[5]); });
+      function picker(cell, g) {   // under a group's name here: which group there it goes to (---: none, at first)
+        cell.dataset.group = g;
+        if (!g || !targets.length) return;
+        var pick = document.createElement('select');
+        pick.className = 'group-pick'; pick.setAttribute('data-group-pick', g); pick.setAttribute('aria-label', g + ' to');
+        pick.title = 'Which group of ' + b.d.label + ' ' + b.c.designator + ' ' + g + ' goes to';
+        var now = forced[g] || '';
+        [['', '---']].concat(targets.map(function (t) { return [t, '→ ' + t]; })).forEach(function (o) {
+          var opt = document.createElement('option'); opt.value = o[0]; opt.textContent = o[1]; pick.appendChild(opt);
+        });
+        pick.value = now;
+        pick.addEventListener('change', function () {
+          if (pick.value) forced[g] = pick.value; else delete forced[g];
+          draw();
+        });
+        cell.appendChild(document.createElement('br'));
+        cell.appendChild(pick);
+      }
+      function draw() {   // the wires (again when a group is sent elsewhere)
+      var wires = match(a.c, b.c, usedOf(pa), usedOf(pb), forced);
       body.replaceChildren();
-      wires.forEach(function (w) {
+      var span = function (at, k) {   // how many wires from ``at`` on share its group on that side (k: 5 P1, 6 P2)
+        var n = 1;
+        while (at + n < wires.length && wires[at + n][k] === wires[at][k]) n++;
+        return n;
+      };
+      function group(tr, w, at, k) {   // a side's group name, one cell over the wires that share it
+        if (at > 0 && wires[at - 1][k] === w[k]) return;   // (under the one above)
+        var c = document.createElement('td'), n = span(at, k);
+        c.textContent = w[k]; c.className = 'pin-group small ' + (k === 5 ? 'group-a' : 'group-b');
+        if (n > 1) c.rowSpan = n;
+        if (k === 5) picker(c, w[k]);
+        tr.appendChild(c);
+      }
+      wires.forEach(function (w, at) {
         var tr = document.createElement('tr'), td = document.createElement('td'), tick = document.createElement('input');
         tick.type = 'checkbox'; tick.name = 'wire'; tick.checked = true; tick.value = JSON.stringify([w[0], w[1]]);
         tick.setAttribute('aria-label', 'Wire ' + w[0] + ' to ' + w[1]);
         td.appendChild(tick); tr.appendChild(td);
-        w.forEach(function (value, i) { var c = document.createElement('td'); c.textContent = value; if (i > 1) c.className = 'small'; tr.appendChild(c); });
+        group(tr, w, at, 5);
+        [[w[2], 'pin-signal'], [w[0], 'num pin-a'], [w[1], 'pin-b'], [w[3], 'pin-signal']].forEach(function (x) {   // P1's signal, its pin, P2's pin, its signal
+          var c = document.createElement('td'); c.textContent = x[0]; c.className = x[1]; tr.appendChild(c);
+        });
+        group(tr, w, at, 6);
+        var set = document.createElement('td'); set.textContent = w[4]; set.className = 'small'; tr.appendChild(set);
         body.appendChild(tr);
       });
       var used = [{}, {}];   // the pins no wire goes to (their signal meets none on the other side): said, not connected
       wires.forEach(function (w) { used[0][w[0]] = true; used[1][w[1]] = true; });
-      [[a, 0], [b, 1]].forEach(function (x) {
-        x[0].c.pins.forEach(function (p) {
-          if (used[x[1]][p[0]]) return;
-          var tr = document.createElement('tr');
-          tr.className = 'loose-pin';
-          tr.setAttribute('data-loose-pin', (x[1] ? 'b:' : 'a:') + p[0]);
-          [x[1] ? '' : p[0], x[1] ? p[0] : '', p[1] || '', 'not connected'].forEach(function (value, i) {
-            var c = document.createElement('td'); c.textContent = value; if (i > 1) c.className = 'small muted'; tr.appendChild(c);
-          });
-          tr.insertBefore(document.createElement('td'), tr.firstChild);
-          body.appendChild(tr);
+      function ranges(numbers) {   // 10, 11, 12, 14 → "10–12, 14"
+        var out = [], run = null;
+        numbers.forEach(function (n) {
+          var k = /^\d+$/.test(n) ? +n : null;
+          if (run && k !== null && run.k !== null && k === run.k + 1) { run.k = k; run.last = n; return; }
+          if (run) out.push(run.first === run.last ? run.first : run.first + '–' + run.last);
+          run = { k: k, first: n, last: n };
         });
+        if (run) out.push(run.first === run.last ? run.first : run.first + '–' + run.last);
+        return out.join(', ');
+      }
+      var above = null;   // the group cell of the loose row above (on the same side): one name over the pins in it
+      function row(cells, cls, mark, g) {   // g: where that side's group is in cells
+        var tr = document.createElement('tr');
+        tr.className = cls;
+        if (mark) tr.setAttribute(mark[0], mark[1]);
+        tr.appendChild(document.createElement('td'));
+        cells.forEach(function (value, i) {
+          if (i === g && value && above && above.g === g && above.td.dataset.group === value) { above.td.rowSpan += 1; return; }
+          var c = document.createElement('td'); c.textContent = value; c.className = 'small muted' + (i === 2 ? ' num' : ''); tr.appendChild(c);
+          if (i === g) {
+            c.dataset.group = value;
+            above = value ? { g: g, td: c } : null;
+            if (value) c.classList.add('pin-group', g ? 'group-b' : 'group-a');
+            if (value && !g) picker(c, value);
+          }
+        });
+        body.appendChild(tr);
+      }
+      [[a, 0, pa], [b, 1, pb]].forEach(function (x) {   // what no wire goes to: a pin with a signal, said (it found no
+        var already = usedOf(x[2]), blank = [];         // partner); those with none, in one line
+        x[0].c.pins.forEach(function (p) {
+          if (used[x[1]][p[0]] || already[String(p[0]).toLowerCase()]) return;
+          if (!p[1]) { blank.push(p[0]); return; }
+          row(x[1] ? ['', '', '', p[0], p[1], p[5] || '', 'N/C'] : [p[5] || '', p[1], p[0], '', '', '', 'N/C'], 'loose-pin', ['data-loose-pin', (x[1] ? 'b:' : 'a:') + p[0]], x[1] ? 5 : 0);
+        });
+        above = null;
+        if (blank.length) row(x[1] ? ['', '', '', ranges(blank), '', '', 'no signal: N/C'] : ['', '', ranges(blank), '', '', '', 'no signal: N/C'], 'loose-pin loose-blank',
+                              ['data-loose-blank', x[1] ? 'b' : 'a']);
       });
       box.querySelector('[data-none]').hidden = wires.length > 0;
       box.querySelector('[data-all-wires]').checked = true;
+      }
+      draw();
       box.showModal();
       if (!grows) form.elements.name.select();
     }
@@ -290,7 +385,7 @@
       body.replaceChildren();
       c.pins.forEach(function (p) {
         var tr = document.createElement('tr');
-        p.forEach(function (value, i) {
+        p.slice(0, 5).forEach(function (value, i) {
           var td = document.createElement('td'); td.textContent = value; if (i > 1) td.className = 'small'; tr.appendChild(td);
         });
         body.appendChild(tr);

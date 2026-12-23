@@ -399,8 +399,8 @@ class DeviceToDeviceSignalTests(BrowserTestCase):
                   page.locator(f'#diagram .sq[data-device="{kb}"][data-connector="{jb.pk}"]'))
         rows = page.locator('#connect tbody tr:not(.loose-pin)')
         expect(rows).to_have_count(6)
-        expect(page.locator('#connect tr.loose-pin[data-loose-pin="a:7"]')).to_contain_text('not connected')   # said
-        offered = {r.locator('td').nth(1).inner_text(): r.locator('td').nth(2).inner_text() for r in rows.all()}
+        expect(page.locator('#connect tr.loose-pin[data-loose-pin="a:7"]')).to_contain_text('N/C')   # said
+        offered = {r.locator('td.pin-a').inner_text(): r.locator('td.pin-b').inner_text() for r in rows.all()}   # (P1 signal, P1, P2, P2 signal)
         self.assertEqual(offered, {'1': '4', '2': '3', '3': '2', '4': '1', '5': '5', '6': '6'})   # each its mate
         with page.expect_navigation():
             page.click('#connect button.primary')
@@ -413,5 +413,180 @@ class DeviceToDeviceSignalTests(BrowserTestCase):
         self.assertEqual(contents.problems(setup), [])                                  # the setup's check is content
         page = self.go(made.get_absolute_url())
         expect(page.locator('.pd-label', has_text='UART1_RX')).to_have_count(1)        # at its other end
-        expect(page.locator('.pd-contact.pd-loose')).to_have_count(1)                   # the spare: its contact, not connected
+        expect(page.locator('.pd-contact.pd-loose')).to_have_count(0)                   # viewing: just the wires
+        page.click('[data-mode=edit]')
+        expect(page.locator('.pd-contact.pd-loose')).to_have_count(1)                   # editing: the spare, its contact, N/C
         expect(page.locator('.pd-loose-tag .pd-tag-text')).to_have_text('SPARE')
+
+
+class FreeGroupTests(BrowserTestCase):
+    """Auto-connect to free contacts: a D-sub 25 with three groups of four (TX+, TX-, RX+, RX-) and three D-sub 9s, each
+    four: each D-sub 9 drawn to the 25 gets the next free group, the contacts used already not twice; an N/C pin never;
+    each wire end labelled as the device pin it plugs into, a wire added by hand too."""
+    def test_each_to_the_next_free_group(self):
+        from devices.models import Connector, Device, Pin
+        from harnesses.models import Harness
+        big = Device.objects.create(number='HUB', name='Hub')
+        j = Connector.objects.create(device=big, designator='J1')
+        n = 0
+        for ch in (1, 2, 3):
+            for sig in ('TX+', 'TX-', 'RX+', 'RX-'):
+                n += 1
+                Pin.objects.create(connector=j, number=str(n), signal=sig, wire_group=f'Ch{ch}')
+        Pin.objects.create(connector=j, number='13', signal='N/C')
+        setup = Setup.objects.create(name='Hub and three')
+        hub = contents.place(setup, kind='device', device_id=big.pk, label='Hub', x=40, y=40)
+        small = []
+        for i in range(3):
+            d = Device.objects.create(number=f'NODE-{i}', name=f'Node {i}')
+            c = Connector.objects.create(device=d, designator='J1')
+            for num, sig in (('1', 'RX+'), ('2', 'RX-'), ('3', 'TX+'), ('4', 'TX-'), ('5', 'N/C')):
+                Pin.objects.create(connector=c, number=num, signal=sig)
+            small.append((contents.place(setup, kind='device', device_id=d.pk, label=f'Node {i}', x=500, y=40 + i * 160), c))
+        page = self.go(setup.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        for key, c in small:
+            self.drag(page.locator(f'#diagram .sq[data-device="{hub}"][data-connector="{j.pk}"]'),
+                      page.locator(f'#diagram .sq[data-device="{key}"][data-connector="{c.pk}"]'))
+            expect(page.locator('#connect')).to_be_visible()
+            expect(page.locator('#connect tr.loose-pin[data-loose-pin="a:13"]')).to_contain_text('N/C')   # N/C: never
+            with page.expect_navigation():
+                page.click('#connect button.primary')
+            page.click('[data-diagram-modes] [data-mode=edit]') if page.locator('[data-diagram-modes] .on').inner_text() != 'Edit' else None
+        harness = Harness.objects.get(setup=setup)
+        hub_end = next(e for e in harness.ends.all() if any(w.from_end_id == e.pk for w in harness.wires.all()))
+        by_node = {}
+        for w in harness.wires.all():
+            by_node.setdefault(w.to_end_id, set()).add(int(w.from_pin))
+        self.assertEqual(sorted(sorted(v) for v in by_node.values()), [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])   # a group each
+        self.assertFalse(harness.wires.filter(from_pin='13').exists())
+        page = self.go(harness.get_absolute_url())
+        expect(page.locator('.pd-loose-tag')).to_have_count(0)                               # viewing: just the wires
+        self.assertGreater(page.locator('.pd-label').count(), 0)
+        p1 = harness.ends.get(pk=hub_end.pk)
+        page.click('[data-mode=edit]')                                                       # editing: the N/C contacts
+        expect(page.locator('.pd-loose-tag .pd-tag-text', has_text='N/C')).to_have_count(4)
+        # a wire added by hand
+        page.locator('#pinout-drawing .pd-contact.pd-loose').first.click()
+        node_end = harness.ends.exclude(pk=p1.pk).first()
+        with page.expect_response(lambda r: r.request.method == 'POST'):
+            page.evaluate("""([end, pin]) => fetch(document.getElementById('pinout-draw').dataset.url, {method: 'POST',
+                credentials: 'same-origin', headers: {'X-CSRFToken': document.getElementById('pinout-draw').dataset.csrf},
+                body: new URLSearchParams({action: 'add', from_end: end[0], from_pin: '1', to_end: end[1], to_pin: '1'})})""",
+                [[p1.pk, node_end.pk], '1'])
+        added = harness.wires.order_by('-pk').first()
+        self.assertEqual((added.signal, added.to_signal), ('TX+', ''))                       # from the devices: not left blank
+
+
+class BlankPinsSummaryTests(BrowserTestCase):
+    """A small connector drawn to a big one: the wires its pins make, the big one's pins with no signal not listed one
+    by one but in one line ("5–25: no signal")."""
+    def test_a_d9_to_a_d25(self):
+        from devices.models import Connector, Device, Pin
+        small, big = Device.objects.create(number='S', name='Small'), Device.objects.create(number='B', name='Big')
+        j9, j25 = Connector.objects.create(device=small, designator='J1'), Connector.objects.create(device=big, designator='J1')
+        for n, sig in (('1', 'TX+'), ('2', 'TX-'), ('3', 'RX+'), ('4', 'RX-')):
+            Pin.objects.create(connector=j9, number=n, signal=sig)
+        for n in range(1, 26):
+            Pin.objects.create(connector=j25, number=str(n), signal={1: 'RX+', 2: 'RX-', 3: 'TX+', 4: 'TX-'}.get(n, ''))
+        setup = Setup.objects.create(name='Small to big')
+        ks = contents.place(setup, kind='device', device_id=small.pk, label='Small', x=40, y=40)
+        kb = contents.place(setup, kind='device', device_id=big.pk, label='Big', x=500, y=40)
+        page = self.go(setup.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        self.drag(page.locator(f'#diagram .sq[data-device="{ks}"][data-connector="{j9.pk}"]'),
+                  page.locator(f'#diagram .sq[data-device="{kb}"][data-connector="{j25.pk}"]'))
+        expect(page.locator('#connect tbody tr:not(.loose-pin)')).to_have_count(4)          # the D-sub 9's four
+        expect(page.locator('#connect tr.loose-pin')).to_have_count(1)                      # the rest of the 25: one line
+        expect(page.locator('#connect tr[data-loose-blank="b"]')).to_contain_text('5–25')
+
+
+class NoSignalNoWireTests(BrowserTestCase):
+    """Pins with no signal are not wired to pins that have one by their number (a D-sub 9's spare 5-9 to a D-sub 25's
+    channel 2): only signals meet signals; by number only between connectors without any signals."""
+    def test_spares_left_alone_and_bare_connectors_by_number(self):
+        from devices.models import Connector, Device, Pin
+        a, b, c, d = (Device.objects.create(number=n, name=n) for n in ('T2', 'T1', 'X', 'Y'))
+        j9, j25 = Connector.objects.create(device=a, designator='J1'), Connector.objects.create(device=b, designator='J1')
+        for n in range(1, 10):
+            Pin.objects.create(connector=j9, number=str(n), signal={1: 'TX+', 2: 'TX-', 3: 'RX+', 4: 'RX-'}.get(n, ''), wire_group='input' if n < 5 else '')
+        for n in range(1, 26):
+            Pin.objects.create(connector=j25, number=str(n), signal={1: 'TX+', 2: 'TX-', 3: 'RX+', 4: 'RX-', 5: 'TX+', 6: 'TX-', 7: 'RX+', 8: 'RX-'}.get(n, ''),
+                               wire_group='channel 1' if n < 5 else 'channel 2' if n < 9 else '')
+        jx, jy = Connector.objects.create(device=c, designator='J1'), Connector.objects.create(device=d, designator='J1')
+        for n in '123':
+            Pin.objects.create(connector=jx, number=n)
+            Pin.objects.create(connector=jy, number=n)
+        setup = Setup.objects.create(name='Spares')
+        keys = [contents.place(setup, kind='device', device_id=x.pk, label=x.name, x=40 + 460 * (i % 2), y=40 + 200 * (i // 2))
+                for i, x in enumerate((a, b, c, d))]
+        page = self.go(setup.get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        self.drag(page.locator(f'#diagram .sq[data-device="{keys[0]}"][data-connector="{j9.pk}"]'),
+                  page.locator(f'#diagram .sq[data-device="{keys[1]}"][data-connector="{j25.pk}"]'))
+        rows = page.locator('#connect tbody tr:not(.loose-pin)')
+        expect(page.locator('#connect [data-group-pick="input"]')).to_have_value('')        # ---: none till one is picked
+        expect(rows).to_have_count(0)                                                     # its pins: no wires yet
+        page.select_option('#connect [data-group-pick="input"]', 'channel 1')
+        expect(rows).to_have_count(4)                                                     # just the four with signals
+        offered = {r.locator('td.pin-a').inner_text(): r.locator('td.pin-b').inner_text() for r in rows.all()}   # (P1 signal, P1, P2, P2 signal)
+        self.assertEqual(offered, {'1': '3', '2': '4', '3': '1', '4': '2'})               # all in channel 1
+        page.click('#connect [data-close]')
+        self.drag(page.locator(f'#diagram .sq[data-device="{keys[2]}"][data-connector="{jx.pk}"]'),
+                  page.locator(f'#diagram .sq[data-device="{keys[3]}"][data-connector="{jy.pk}"]'))
+        expect(page.locator('#connect tbody tr:not(.loose-pin)')).to_have_count(3)        # no signals at all: by number
+        page.click('#connect [data-close]')
+        self.drag(page.locator(f'#diagram .sq[data-device="{keys[0]}"][data-connector="{j9.pk}"]'),
+                  page.locator(f'#diagram .sq[data-device="{keys[1]}"][data-connector="{j25.pk}"]'))
+        page.select_option('#connect [data-group-pick="input"]', 'channel 1')
+        first = page.locator('#connect tbody tr:not(.loose-pin)').first.locator('td')
+        self.assertEqual([first.nth(1).get_attribute('data-group')] + [first.nth(i).inner_text() for i in range(2, 8)],
+                         ['input', 'TX+', '1', '3', 'RX+', 'channel 1', ''])   # group, signal, pin | pin, signal, group; set
+        # each side's group said once, over the four wires in it
+        expect(page.locator('#connect tr:not(.loose-pin) td.group-a')).to_have_count(1)
+        expect(page.locator('#connect tr:not(.loose-pin) td.group-a')).to_have_attribute('rowspan', '4')
+        expect(page.locator('#connect tr:not(.loose-pin) td.group-b')).to_have_count(1)
+        expect(page.locator('#connect tr:not(.loose-pin) td.group-b')).to_have_attribute('rowspan', '4')
+        expect(page.locator('#connect tr.loose-pin td.group-b')).to_have_attribute('rowspan', '4')   # channel 2's four, N/C
+        # the group sent to channel 2 instead: its four wires there, channel 1's left
+        page.select_option('#connect [data-group-pick="input"]', 'channel 2')
+        rows = page.locator('#connect tbody tr:not(.loose-pin)')
+        expect(rows).to_have_count(4)
+        offered = {r.locator('td.pin-a').inner_text(): r.locator('td.pin-b').inner_text() for r in rows.all()}
+        self.assertEqual(offered, {'1': '7', '2': '8', '3': '5', '4': '6'})
+        expect(page.locator('#connect tr:not(.loose-pin) td.group-b')).to_contain_text('channel 2')
+        expect(page.locator('#connect [data-group-pick="input"]')).to_have_value('channel 2')
+        expect(page.locator('#connect [data-group-pick="input"] option')).to_have_count(3)   # ---, then the groups there
+        page.select_option('#connect [data-group-pick="input"]', 'channel 1')              # back to channel 1
+        offered = {r.locator('td.pin-a').inner_text(): r.locator('td.pin-b').inner_text() for r in rows.all()}
+        self.assertEqual(offered, {'1': '3', '2': '4', '3': '1', '4': '2'})
+        page.select_option('#connect [data-group-pick="input"]', '')                       # ---: none again
+        expect(rows).to_have_count(0)
+        with page.expect_navigation():
+            page.select_option('#connect [data-group-pick="input"]', 'channel 2')
+            page.click('#connect button.primary')
+        from harnesses.models import Wire
+        self.assertEqual(sorted((w.from_pin, w.to_pin) for w in Wire.objects.all()), [('1', '7'), ('2', '8'), ('3', '5'), ('4', '6')])
+
+
+class ConnectorSideTests(BrowserTestCase):
+    """A connector square dragged along its box's outline goes to the side it is dragged to: the left and right sides
+    too (not only the top and bottom); the squares are squares."""
+    def test_to_the_left_and_the_right(self):
+        from devices.models import Connector
+        call_command('demo', stdout=open('nul', 'w'))
+        page = self.go(Setup.objects.get(name='Base').get_absolute_url())
+        page.click('[data-diagram-modes] [data-mode=edit]')
+        sq = page.locator('#diagram .sq').first
+        cid, key = sq.get_attribute('data-connector'), sq.get_attribute('data-device')
+        rect = sq.locator('rect')
+        self.assertEqual(rect.get_attribute('width'), rect.get_attribute('height'))   # a square
+        box = page.locator(f'#diagram .device[data-key="{key}"] .box').bounding_box()
+        for side, tx in (('left', box['x'] + 3), ('right', box['x'] + box['width'] - 3)):
+            at = page.locator(f'#diagram .sq[data-connector="{cid}"]').bounding_box()
+            page.mouse.move(at['x'] + at['width'] / 2, at['y'] + at['height'] / 2)
+            page.mouse.down()
+            page.mouse.move(tx, box['y'] + box['height'] / 2, steps=12)
+            with page.expect_response(lambda r: r.request.method == 'POST'):
+                page.mouse.up()
+            self.assertEqual(Connector.objects.get(pk=cid).side, side)

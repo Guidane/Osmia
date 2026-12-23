@@ -28,15 +28,12 @@
 <body class="{% block body_class %}{% endblock %}">
 {% if user.is_authenticated %}
 <header class="topbar">
-  <details class="menu left hamburger">
-    <summary title="Menu" aria-label="Menu">☰</summary>
-    <nav class="menu-panel app-menu" aria-label="Apps">   {# the groups as icons in their colours, each its apps under it #}
-      <a class="app-home" href="{% url 'web:home' %}">🏠 Home</a>
+  <details class="menu left hamburger launcher">
+    <summary title="Apps" aria-label="Apps"><svg class="waffle" viewBox="0 0 18 18" aria-hidden="true"><rect x="0" y="0" width="4" height="4" rx="1"/><rect x="7" y="0" width="4" height="4" rx="1"/><rect x="14" y="0" width="4" height="4" rx="1"/><rect x="0" y="7" width="4" height="4" rx="1"/><rect x="7" y="7" width="4" height="4" rx="1"/><rect x="14" y="7" width="4" height="4" rx="1"/><rect x="0" y="14" width="4" height="4" rx="1"/><rect x="7" y="14" width="4" height="4" rx="1"/><rect x="14" y="14" width="4" height="4" rx="1"/></svg></summary>
+    <nav class="menu-panel app-menu" aria-label="Apps">   {# like an app launcher: each group an icon in its colour #}
       <div class="app-menu-groups">
-        {% for g in app_groups %}<div class="app-menu-group" style="--group: {{ g.colour }}">
-          <a class="app-menu-tile" href="{{ g.url }}" data-group="{{ g.key }}"><span class="app-menu-icon">{{ g.icon }}</span><span class="label">{{ g.name }}</span></a>
-          {% for a in g.apps %}<a class="app-menu-app" href="{{ a.url }}">{{ a.name }}</a>{% endfor %}
-        </div>{% endfor %}
+        <a class="app-menu-tile" href="{% url 'web:home' %}" style="--group: #2e7d5b" data-group="home"><span class="app-menu-icon">🏠</span><span class="label">Home</span></a>
+        {% for g in app_groups %}<a class="app-menu-tile" href="{{ g.url }}" data-group="{{ g.key }}" style="--group: {{ g.colour }}" title="{{ g.name }}"><span class="app-menu-icon">{{ g.icon }}</span><span class="label">{{ g.name }}</span></a>{% endfor %}
       </div>
     </nav>
   </details>
@@ -82,6 +79,10 @@
   </form>
 </dialog>
 <div class="shell">
+  {% if nav_group %}<nav class="group-rail" style="--group: {{ nav_group.colour }}" aria-label="{{ nav_group.name }}">   {# the group's apps, this one lit #}
+    <a class="rail-group{% if not nav_app %} on{% endif %}" href="{{ nav_group.url }}" title="{{ nav_group.name }}"><span class="rail-icon">{{ nav_group.icon }}</span><span>{{ nav_group.name }}</span></a>
+    {% for a in nav_group.apps %}<a class="rail-app{% if nav_app.url == a.url %} on{% endif %}" href="{{ a.url }}" title="{{ a.what }}"><span class="rail-icon">{{ a.icon }}</span><span>{{ a.name }}</span></a>{% endfor %}
+  </nav>{% endif %}
   <div class="main">
     {% if messages %}<div class="flashes">{% for message in messages %}<div class="flash {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}
     {% block main %}<div class="content {% block content_class %}{% endblock %}">{% block content %}{% endblock %}</div>{% endblock %}

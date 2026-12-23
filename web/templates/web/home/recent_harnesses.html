@@ -1,0 +1,6 @@
+{% load osmia %}<section class="card flush">
+  <div class="card-head"><h3>Harnesses lately</h3><span><a class="btn small" href="{% url 'harnesses:new' %}">＋ New harness</a>{% include "web/home/_x.html" %}</span></div>
+  <table class="list">{% for h in lately %}<tr><td class="nowrap"><a href="{{ h.get_absolute_url }}">{{ h.number }}</a></td><td class="small">{{ h.name }}</td>
+    <td class="small muted nowrap">{{ h.setup|default:"" }}</td><td class="small muted nowrap">{{ h.updated_at|date:"j M" }}</td></tr>
+    {% empty %}<tr><td class="empty small">None yet.</td></tr>{% endfor %}</table>
+</section>

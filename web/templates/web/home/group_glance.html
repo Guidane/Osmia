@@ -1,0 +1,23 @@
+{% url 'orders:list' as orders_url %}{% url 'budgets:list' as budgets_url %}{% url 'records:assets' as assets_url %}{% url 'work:list' as projects_url %}{% url 'harnesses:list' as harnesses_url %}
+<section class="card flush glance wide">
+  <div class="card-head"><h3>At a glance</h3></div>
+  <table class="list">
+    {% if group.key == 'work' %}
+      {% include "web/_glance.html" with n=active_projects|length one="active project" many="active projects" url=projects_url %}
+      {% include "web/_glance.html" with n=over_budget|length one="budget overspent" many="budgets overspent" url=budgets_url level="bad" %}
+    {% elif group.key == 'stock' %}
+      {% include "web/_glance.html" with n=to_order|length one="item definition to order" many="item definitions to order" url="#to-order" level="warn" %}
+      {% include "web/_glance.html" with n=waiting|length one="order still to come" many="orders still to come" url=orders_url %}
+      {% include "web/_glance.html" with n=late one="order late" many="orders late" url=orders_url level="bad" %}
+      {% include "web/_glance.html" with n=requests one="request to order" many="requests to order" url=orders_url|add:"?show=requests" level="warn" %}
+      {% include "web/_glance.html" with n=drafts one="draft to place" many="drafts to place" url=orders_url|add:"?show=draft" %}
+    {% elif group.key == 'design' %}
+      {% include "web/_glance.html" with n=harness_requests|length one="harness asked for" many="harnesses asked for" url="#harness-requests" level="warn" %}
+      {% include "web/_glance.html" with n=to_look_at|length one="harness to look at" many="harnesses to look at" url=harnesses_url level="bad" %}
+      {% include "web/_glance.html" with n=building|length one="harness being built" many="harnesses being built" url=harnesses_url %}
+    {% elif group.key == 'equipment' %}
+      {% include "web/_glance.html" with n=assets_due|length one="asset due for calibration" many="assets due for calibration" url=assets_url|add:"?due=1" level="warn" %}
+      {% include "web/_glance.html" with n=my_assets|length one="asset I have out" many="assets I have out" url=assets_url %}
+    {% endif %}
+  </table>
+</section>

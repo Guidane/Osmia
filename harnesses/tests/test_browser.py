@@ -264,3 +264,24 @@ class ProblemOutlineTests(BrowserTestCase):
         expect(page.locator('.pd-wire.pd-bad')).to_have_count(0)                             # a device pin wrong: not on the harness
         page = self.go(h.setup.get_absolute_url())
         expect(page.locator('#diagram .pill.bad')).to_contain_text('⚠ H-0001')               # its pill in the setup says it
+
+
+class LengthsStripTests(BrowserTestCase):
+    def test_the_lengths_over_the_pinout_set_in_edit(self):
+        from django.core.management import call_command
+        from harnesses.models import Harness
+        call_command('demo', stdout=open('nul', 'w'))
+        loom = Harness.objects.get(number='H-0003')
+        page = self.go(loom.get_absolute_url())
+        expect(page.locator('a[data-section="bundle"]')).to_have_count(0)              # no Bundle tab
+        expect(page.locator('.lengths-strip .len-name')).to_have_count(loom.ends.count())
+        expect(page.locator('.lengths-strip [data-length="bundle"]')).to_contain_text('bundle')   # several: the bundle too
+        page.evaluate("window.prompt = () => '1500'")
+        page.locator('.lengths-strip [data-length="bundle"]').click()                     # viewing: nothing
+        page.wait_for_timeout(300)
+        self.assertIsNone(Harness.objects.get(pk=loom.pk).trunk)
+        page.click('[data-mode=edit]')
+        with page.expect_response(lambda r: r.request.method == 'POST'):
+            page.locator('.lengths-strip [data-length="bundle"]').click()
+        expect(page.locator('.lengths-strip [data-length="bundle"]')).to_contain_text('1500 mm')
+        self.assertEqual(Harness.objects.get(pk=loom.pk).trunk, 1500)

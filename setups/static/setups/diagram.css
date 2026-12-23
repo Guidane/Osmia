@@ -85,3 +85,8 @@ dialog.add-device form { display: flex; flex-direction: column; height: 100%; }
 .diagram-pick-actions[hidden], .diagram-pick-actions [hidden] { display: none; }
 /* the new harness popup: a pin whose signal meets none on the other side, listed, not connected */
 #connect tr.loose-pin td { color: var(--muted); font-style: italic; }
+#connect td.pin-signal { font-weight: 600; }
+#connect td.pin-group { vertical-align: middle; color: var(--muted, #667); background: rgba(0, 0, 0, .025); }   /* a group's name, once over its wires */
+#connect td.group-a { border-right: 2px solid rgba(0, 0, 0, .12); }
+#connect td.group-b { border-left: 2px solid rgba(0, 0, 0, .12); }
+#connect select.group-pick { margin-top: 4px; font-size: 12px; padding: 1px 2px; max-width: 120px; }   /* a group sent to a group there */

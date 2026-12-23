@@ -334,7 +334,7 @@ Only `name` is needed; everything else may be left out.
 ### pins
 
 - `number`: the contact number as printed on the connector ("1", "A", "12"). Unique on the connector.
-- `signal`: what it carries. Use Osmia's signal names, as its signal popup lists them: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET` (the same in
+- `signal`: what it carries. Use Osmia's signal names, as its signal popup lists them: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET`; Unassigned: `N/C` (the same in
   devices and harnesses, so a harness's wire matches the device pins it plugs into, and the signals' colours apply). A
   pin's signal is the device's own: a sending pin is `TX`, the pin receiving it on the other device `RX` (Osmia knows
   which expects which: `TX` expects `RX`, `RTS` expects `CTS`, `DTR` expects `DSR`, `TX+` expects `RX+`, `TX-` expects `RX-`, `TD+` expects `RD+`, `TD-` expects `RD-`, `OUT` expects `IN`, `AOUT` expects `AIN`). Only a signal none of these is (a channel of a product's own: "CH1",
@@ -389,7 +389,7 @@ One entry per wire, from a contact of a connector to a contact of a connector.
 
 - `from`, `to`: the connectors' designators. The same one on both: a loopback.
 - `from_pin`, `to_pin`: the contact numbers as printed on the connector ("1", "A", "12").
-- `signal`: what the wire carries at its `from` end, in Osmia's signal names as for a device's pins: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET`
+- `signal`: what the wire carries at its `from` end, in Osmia's signal names as for a device's pins: Power: `PWR`, `VCC`, `VIN`, `+3.3V`, `+5V`, `+12V`, `+24V`, `+48V`, `VBAT`, `VBUS`; Ground: `GND`, `0V`, `AGND`, `DGND`, `PE`, `SHIELD`; Serial: `TX`, `RX`, `RTS`, `CTS`, `DTR`, `DSR`; RS-422 / RS-485: `TX+`, `TX-`, `RX+`, `RX-`, `A`, `B`; CAN: `CAN_H`, `CAN_L`; SPI: `SCK`, `MOSI`, `MISO`, `CS`; I²C: `SCL`, `SDA`; USB: `D+`, `D-`; Ethernet: `TD+`, `TD-`, `RD+`, `RD-`; I/O: `IN`, `OUT`, `AIN`, `AOUT`, `SIG`, `EN`, `RESET`; Unassigned: `N/C`
   (a signal none of these is: as its drawing names it).
 - `to_signal`: what it carries at its `to` end, only when that is not what its signal expects there. Osmia's signal
   mates (its Signals page): `TX` expects `RX`, `RTS` expects `CTS`, `DTR` expects `DSR`, `TX+` expects `RX+`, `TX-` expects `RX-`, `TD+` expects `RD+`, `TD-` expects `RD-`, `OUT` expects `IN`, `AOUT` expects `AIN`; said one way, the other way follows (RX expects TX); a signal with none

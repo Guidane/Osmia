@@ -49,6 +49,7 @@ REPORTS = [   # what Home can show: (key, title, on Home as it comes)
     ('to_order', 'Below their minimum', True), ('assets_due', 'Due for calibration', True), ('received', 'Arrived lately', True),
     ('my_assets', 'What I have out', False), ('projects', 'Active projects', False), ('drafts', 'Drafts and requests', False),
     ('building', 'Being built', False), ('budgets', 'Budgets overspent', False),
+    ('design_problems', 'Harnesses to look at', False), ('recent_harnesses', 'Harnesses lately', False),
 ]
 
 
@@ -64,6 +65,33 @@ def home_reports_of(user):
 def home(request):
     """What needs attention, in reports each person picks for themselves (Edit: a ✕ on each, ＋ Add report): item definitions to
     order, orders still to come (late ones first), budgets overspent, what arrived lately, …"""
+    mine = home_reports_of(request.user)
+    titles = {key: title for key, title, _ in REPORTS}
+    return render(request, 'web/home.html', {
+        'reports': [(key, titles[key], f'web/home/{key}.html') for key in mine],
+        'addable': [(key, title) for key, title, _ in REPORTS if key not in mine],
+        'editing': bool(request.GET.get('edit')), **report_data(request, mine)})
+
+
+def _harnesses_to_look_at():
+    """The harnesses with something wrong (their own, or their setup's with them): [(harness, what is wrong)]."""
+    from harnesses.models import Harness
+    from setups.contents import problems_of, rows
+    said = {}
+    for setup in {h.setup for h in Harness.objects.select_related('setup') if h.setup_id}:
+        by_key = {k: r['harness_id'] for k, r in rows(setup).items() if r['kind'] == 'harness'}
+        for key, _, message in problems_of(setup):
+            said.setdefault(by_key.get(key), []).append(message)
+    out = []
+    for h in Harness.objects.exclude(status=Harness.Status.OBSOLETE).order_by('number'):
+        mine = said.get(h.pk, []) + [text for _, text in h.problems()]
+        if mine:
+            out.append((h, mine))
+    return out
+
+
+def report_data(request, keys):
+    """What the reports ``keys`` show (Home's, or a group's page's)."""
     from setups.models import HarnessRequest
     from datetime import date
 
@@ -76,12 +104,11 @@ def home(request):
     from budgets.money import totals
     from records.service import due
     over = [t.budget for t in totals().values() if t.over and t.budget.active]
-    mine = home_reports_of(request.user)
-    titles = {key: title for key, title, _ in REPORTS}
-    return render(request, 'web/home.html', {
-        'reports': [(key, titles[key], f'web/home/{key}.html') for key in mine],
-        'addable': [(key, title) for key, title, _ in REPORTS if key not in mine],
-        'editing': bool(request.GET.get('edit')),
+    mine = keys
+    from harnesses.models import Harness
+    return {
+        'to_look_at': _harnesses_to_look_at() if 'design_problems' in mine else [],
+        'lately': Harness.objects.select_related('setup').order_by('-updated_at')[:8] if 'recent_harnesses' in mine else [],
         'assets_due': due(),
         'over_budget': over,
         'to_order': needs_ordering(), 'waiting': waiting, 'late': sum(1 for o in waiting if o.overdue),
@@ -92,7 +119,7 @@ def home(request):
         'my_assets': Record.objects.filter(holder=request.user).select_related('location', 'definition', 'harness', 'device') if 'my_assets' in mine else [],
         'active_projects': Project.objects.filter(status=Project.Status.ACTIVE, parent=None).select_related('owner') if 'projects' in mine else [],
         'draft_orders': Order.objects.filter(status=Order.Status.DRAFT).select_related('vendor', 'created_by')[:20] if 'drafts' in mine else [],
-        'building': Record.objects.filter(status=Record.Status.BUILDING).select_related('built_by', 'harness') if 'building' in mine else []})
+        'building': Record.objects.filter(status=Record.Status.BUILDING).select_related('built_by', 'harness') if 'building' in mine else []}
 
 
 @login_required
@@ -480,7 +507,10 @@ def reports(request):
 def group(request, key):
     """A group of apps (Work, Stock, Design, Equipment): its page, the group's apps as tiles in its colour."""
     from .groups import find
-    found = find(key)
+    found = find(key, counts=True)
     if found is None:
         raise Http404
-    return render(request, 'web/group.html', {'group': found})
+    titles = {k: title for k, title, _ in REPORTS}
+    return render(request, 'web/group.html', {
+        'group': found, 'reports': [(k, titles[k], f'web/home/{k}.html') for k in found['reports']],
+        **report_data(request, found['reports'])})

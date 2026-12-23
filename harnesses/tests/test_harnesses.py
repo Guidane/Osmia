@@ -75,8 +75,10 @@ class PinoutTests(HarnessBase):
         page = self.client.get(reverse('harnesses:harness', args=[self.harness.pk]))
         self.assertContains(page, f'?setup={self.harness.setup_id}&amp;harness={self.harness.pk}">← Harnesses')   # back: the list
         self.assertContains(page, 'used in setup')
-        for tab in ('pinout', 'bundle', 'wires', 'bom', 'versions', 'built'):   # the page as a tree, a panel each
+        for tab in ('pinout', 'wires', 'bom', 'versions', 'built'):   # the page as a tree, a panel each (no Bundle tab)
             self.assertContains(page, f'data-panel="{tab}"')
+        self.assertNotContains(page, 'data-panel="bundle"')
+        self.assertContains(page, 'id="lengths-strip"')                       # its lengths over its pinout
         self.assertContains(page, 'data-notes')
         p1, p2 = page.context['drawing']['ends']
         self.assertEqual(p1['face']['shape'], 'rect')                                    # nothing known: a row of its pins
@@ -308,7 +310,7 @@ class BundleTests(HarnessBase):
         self.draw(action='mark_add', kind='splice', text='p2:2', **{'from': '900'}, **line)
         self.assertEqual([m.kind for m in self.harness.marks.all()], ['sleeve', 'tie', 'splice', 'strip'])
         self.assertEqual(self.harness.marks.get(kind='strip').start, Decimal('30'))   # 30 mm from P2, on its branch
-        self.assertContains(self.client.get(self.harness.get_absolute_url()), 'id="bundle-view"')
+        self.assertContains(self.client.get(self.harness.get_absolute_url()), 'id="lengths-strip"')
         self.assertIn(Decimal('0.5'), [q for d, q in self.harness.parts_list() if d == self.wire])   # the sleeve's 500 mm
         self.assertIn('3 wires', self.draw(action='lengths').json()['said'])
         self.assertEqual(set(self.harness.wires.values_list('length', flat=True)), {Decimal('1150')})
@@ -615,7 +617,7 @@ class SignalColourTests(HarnessBase):
         self.assertContains(page, 'Nothing was changed')
         self.assertContains(page, 'pwr is there twice.')
         self.assertContains(page, 'X expects Nope, a signal that is not in the list.')
-        self.assertEqual(Signal.objects.count(), 49)                                           # nothing changed
+        self.assertEqual(Signal.objects.count(), 50)                                           # nothing changed (N/C among them)
         good = {'groups': [{'key': 'p', 'name': 'Power', 'parent': ''}, {'key': 'b', 'name': 'Bus', 'parent': ''},
                            {'key': 'c', 'name': 'CAN', 'parent': 'b'}], 'signals': [
             {'name': 'PWR', 'group': 'p', 'colour': 'red'}, {'name': '+24 V', 'group': 'p', 'colour': 'orange'},
@@ -719,3 +721,32 @@ class BothEndsTests(HarnessBase):
         self.assertEqual(contents.problems(setup), [])                                        # and the check is content
         other.pins.filter(number='1').update(signal='TX')
         self.assertIn('the wire carries "RX" there', ' '.join(t for _, t in contents.problems(setup)))
+
+
+class LengthTests(HarnessBase):
+    """The lengths over the pinout: the bundle's (two connectors: the length between them) and each connector's branch to
+    it; the connectors break out at the bundle's ends, and each wire's length follows (branch + bundle + branch)."""
+    def draw(self, **fields):
+        return self.client.post(reverse('harnesses:pinout_draw', args=[self.harness.pk]), fields)
+
+    def test_two_connectors_the_length_between_them(self):
+        wire = self.connect('1', '1')
+        drawn = self.draw(action='length', mm='450').json()
+        self.assertEqual(drawn['bundle']['trunk'], '450')
+        wire.refresh_from_db()
+        self.assertEqual(wire.length, Decimal('450'))                                   # its wires that long
+        self.assertEqual(self.draw(action='length', mm='-3').status_code, 400)
+
+    def test_more_connectors_their_branches_and_the_bundle(self):
+        p3 = HarnessEnd.objects.create(harness=self.harness, designator='P3', definition=self.plug, position=2, side='right')
+        HarnessEnd.objects.filter(pk=self.p2.pk).update(side='right')
+        a = self.connect('1', '1')
+        b = Wire.objects.create(harness=self.harness, from_end=self.p1, from_pin='2', to_end=p3, to_pin='2')
+        self.draw(action='length', mm='1000')                                           # the bundle
+        self.draw(action='length', end=self.p1.pk, mm='100')                            # P1's branch to it
+        self.draw(action='length', end=self.p2.pk, mm='200')
+        self.draw(action='length', end=p3.pk, mm='300')
+        a.refresh_from_db(), b.refresh_from_db()
+        self.assertEqual((a.length, b.length), (Decimal('1300'), Decimal('1400')))      # branch + bundle + branch
+        ends = {e['designator']: e for e in self.client.get(self.harness.get_absolute_url()).context['drawing']['ends']}
+        self.assertEqual((ends['P1']['reach'], ends['P3']['reach']), ('100', '300'))

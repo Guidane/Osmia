@@ -68,7 +68,7 @@
         <div class="plug-form pad"><label><span data-a></span> <input type="text" name="a_definition" list="connect-definitions" placeholder="Item definition or family" autocomplete="off" title="What P1 is: at first what mates with the device's connector (its other gender)"></label>
           <label><span data-b></span> <input type="text" name="b_definition" list="connect-definitions" placeholder="Item definition or family" autocomplete="off"></label>
           <datalist id="connect-definitions">{% for number, what in definition_choices %}<option value="{{ number }}">{{ what }}</option>{% endfor %}</datalist></div>
-        <table class="list"><thead><tr><th><input type="checkbox" data-all-wires checked aria-label="All wires"></th><th>P1</th><th>P2</th><th>Signal</th><th>Set</th></tr></thead><tbody></tbody></table>
+        <table class="list"><thead><tr><th><input type="checkbox" data-all-wires checked aria-label="All wires"></th><th>P1 group</th><th>P1 signal</th><th class="num">P1</th><th>P2</th><th>P2 signal</th><th>P2 group</th><th>Set</th></tr></thead><tbody></tbody></table>
         <p class="empty small" data-none>No matching pins.</p>
         <div class="actions pad"><button class="btn primary">Make the harness</button></div>
       </form>

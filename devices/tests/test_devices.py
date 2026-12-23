@@ -297,3 +297,17 @@ class OptionalNumberTests(DeviceBase):
         Device.objects.create(number='d-0007', name='By hand')
         self.assertEqual(Device.objects.create(name='Next').number, 'D-0008')          # after the highest
         self.assertIn('Only `name` is needed', self.client.get(reverse('devices:format')).content.decode())
+
+
+class ConnectorLeftTests(DeviceBase):
+    """A device with a connector open: on the left its connector card, the device's Save card, then the tree."""
+    def test_the_left_column(self):
+        page = self.client.get(self.controller.get_absolute_url() + f'?connector={self.j1.pk}')
+        html = page.content.decode()
+        card, save, tree = html.index('data-connector-card'), html.index('data-device-save'), html.index('class="card browser-tree"')
+        self.assertTrue(card < save < tree)                                                    # in that order
+        self.assertContains(page, 'Save as v1')                                                # never saved: its button
+        self.assertNotContains(page, 'class="card browser-detail"')                          # (no right pane: the pins wider)
+        self.client.post(reverse('devices:save_version', args=[self.controller.pk]), {'note': 'first'})
+        page = self.client.get(self.controller.get_absolute_url() + f'?connector={self.j1.pk}')
+        self.assertContains(page, 'Nothing new to save')

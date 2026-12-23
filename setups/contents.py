@@ -81,13 +81,18 @@ def copy(setup, name, user=None):
 
 
 @transaction.atomic
-def wire_signals(pa, pb):
-    """A wire between the device pins ``pa`` and ``pb``: its signal (at ``pa``'s end) and, when ``pb``'s isn't what that
-    signal expects there (the Signals page's: TX: RX, PWR: PWR), its own signal at the other end."""
+def signal_pair(sa, sb):
+    """A wire between device pins carrying ``sa`` and ``sb``: its signal (at ``sa``'s end) and, when ``sb`` isn't what
+    that signal expects there (the Signals page's: TX: RX, PWR: PWR), its own signal at the other end."""
     from harnesses.models import mate_of, signal_key
-    signal = pa.signal or (mate_of(pb.signal) if pb.signal else '')
-    there = pb.signal if pb.signal and signal_key(pb.signal) != signal_key(mate_of(signal)) else ''
+    signal = sa or (mate_of(sb) if sb else '')
+    there = sb if sb and signal_key(sb) != signal_key(mate_of(signal)) else ''
     return {'signal': signal, 'to_signal': there}
+
+
+def wire_signals(pa, pb):
+    """``signal_pair`` of the device pins ``pa`` and ``pb``."""
+    return signal_pair(pa.signal, pb.signal)
 
 
 def occupant(setup, key, connector_id, now=None):

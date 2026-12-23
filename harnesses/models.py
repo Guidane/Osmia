@@ -399,6 +399,11 @@ def signal_key(name):
     return ''.join(str(name or '').split()).replace('_', '').upper()
 
 
+def not_connected(name):
+    """Whether ``name`` says a contact is assigned nothing (N/C, NC: never matched to another)."""
+    return signal_key(name).replace('/', '') in ('NC', 'N.C.', 'NOTCONNECTED')
+
+
 def mate_name(name, known):
     """What ``name`` expects at a wire's other end, by ``known`` (``mates()``): the Signals page's (TX: RX); else a known
     signal in it swapped for its mate (TX1: RX1, UART1_TX: UART1_RX, Sensor TX: Sensor RX); else itself, as written."""

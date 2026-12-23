@@ -1,0 +1,6 @@
+<section class="card flush">
+  <div class="card-head"><h3>Harnesses to look at</h3>{% include "web/home/_x.html" %}</div>
+  <table class="list">{% for h, said in to_look_at %}<tr><td class="nowrap"><a href="{{ h.get_absolute_url }}">{{ h.number }}</a> <span class="bad-mark">⚠</span></td>
+    <td class="small">{{ h.name }}<div class="muted">{{ said|first }}{% if said|length > 1 %} (and {{ said|length|add:"-1" }} more){% endif %}</div></td></tr>
+    {% empty %}<tr><td class="empty small">Nothing wrong.</td></tr>{% endfor %}</table>
+</section>

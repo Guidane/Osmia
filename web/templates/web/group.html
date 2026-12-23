@@ -1,13 +1,13 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load osmia %}
 {% block title %}{{ group.name }} · Osmia{% endblock %}
 {% block content %}
 <div class="group-page" style="--group: {{ group.colour }}">
-  <div class="group-head"><span class="group-icon">{{ group.icon }}</span><h1>{{ group.name }}</h1></div>
-  <div class="group-apps">
-    {% for a in group.apps %}<a class="group-app" href="{{ a.url }}"><span class="group-app-icon">{{ a.icon }}</span>
-      <span class="group-app-name">{{ a.name }}</span><span class="group-app-what">{{ a.what }}</span></a>{% endfor %}
+  <div class="page-head group-title"><h1><span class="group-icon">{{ group.icon }}</span> {{ group.name }}</h1><span class="spacer"></span>
+    {% for g in app_groups %}{% if g.key != group.key %}<a class="group-other" href="{{ g.url }}" style="--group: {{ g.colour }}">{{ g.icon }} {{ g.name }}</a>{% endif %}{% endfor %}</div>
+  {% if group.key == 'work' and over_budget %}<div class="flash error">Overspent: {% for b in over_budget %}<a href="{{ b.get_absolute_url }}">{{ b }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+  <div class="home-grid">
+    {% include "web/home/group_glance.html" %}
+    {% for key, title, template in reports %}{% include template %}{% endfor %}
   </div>
-  <nav class="group-others" aria-label="The other groups">{% for g in app_groups %}{% if g.key != group.key %}
-    <a href="{{ g.url }}" style="--group: {{ g.colour }}">{{ g.icon }} {{ g.name }}</a>{% endif %}{% endfor %}</nav>
 </div>
 {% endblock %}
