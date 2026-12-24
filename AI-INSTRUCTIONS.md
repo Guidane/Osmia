@@ -309,6 +309,18 @@ device's page gives a file of this kind to compare with.
 
 Only `name` is needed; everything else may be left out.
 
+### A connector on its own
+
+One connector can be a file too, to add to a device that is there already (⬆ Connector JSON in a device's
+Connectors): the same as one of `connectors` below, with `"kind": "osmia connector"`; ⬇ JSON on a connector gives
+one. A list of connectors, or a device file (its connectors taken), is taken in the same way. A designator the
+device has already: the next free one (J2, J3, …).
+
+```json
+{"kind": "osmia connector", "version": 1, "designator": "J3", "name": "CAN 2", "family": "D-sub 9 / pin",
+ "pins": [{"number": "2", "signal": "CAN_L"}, {"number": "7", "signal": "CAN_H"}, {"number": "3", "signal": "GND"}]}
+```
+
 ### The device
 
 - `number`: its device number, unique in Osmia (at most 100 characters). Left out: Osmia gives it the next free one
@@ -469,4 +481,4 @@ along it, and what is put along it.
 - Counted values (on hand, spent, left, used, received totals) are left out.
 - Below the file: what you left out or were not sure of.
 
-(For Osmia 5.28.0.)
+(For Osmia 5.30.0.)

@@ -16,6 +16,7 @@ def signal_names():
 
 
 KIND = 'osmia device'   # what a file of a device says it is
+CONNECTOR_KIND = 'osmia connector'   # … and of one connector
 SIDES = ('top', 'right', 'bottom', 'left')
 
 FORMAT = """# Osmia device file
@@ -49,6 +50,18 @@ device's page gives a file of this kind to compare with.
 ```
 
 Only `name` is needed; everything else may be left out.
+
+## A connector on its own
+
+One connector can be a file too, to add to a device that is there already (⬆ Connector JSON in a device's
+Connectors): the same as one of `connectors` below, with `"kind": "osmia connector"`; ⬇ JSON on a connector gives
+one. A list of connectors, or a device file (its connectors taken), is taken in the same way. A designator the
+device has already: the next free one (J2, J3, …).
+
+```json
+{"kind": "osmia connector", "version": 1, "designator": "J3", "name": "CAN 2", "family": "D-sub 9 / pin",
+ "pins": [{"number": "2", "signal": "CAN_L"}, {"number": "7", "signal": "CAN_H"}, {"number": "3", "signal": "GND"}]}
+```
 
 ## The device
 
@@ -112,15 +125,107 @@ def export_device(device):
     return {'kind': KIND, 'version': 1, **_keep((
         ('number', device.number), ('name', device.name), ('origin', device.origin), ('manufacturer', device.manufacturer),
         ('model', device.model), ('definition', device.used_name), ('description', device.description), ('notes', device.notes))),
-        'connectors': [{**_keep((('designator', c.designator), ('name', c.name), ('family', c.used_name), ('side', c.side))),
-                        'pins': [_keep((('number', p.number), ('signal', p.signal), ('set', p.wire_set),
-                                        ('set_type', p.set_type if p.wire_set else ''), ('group', p.wire_group),
-                                        ('description', p.description))) for p in c.ordered_pins()]}
-                       for c in device.connectors.select_related('definition', 'family').prefetch_related('pins')]}
+        'connectors': [_connector_data(c) for c in device.connectors.select_related('definition', 'family').prefetch_related('pins')]}
 
 
 def _text(value, longest):
     return ' '.join(str(value if value is not None else '').split())[:longest]
+
+
+def _make_connector(device, c, i, position, used, designator=None):
+    """A connector of a file (``c``, the ``i``-th) made on ``device`` with its pins, as ``designator`` if given (else its
+    own); ``used(text, where)`` finds its family or item number. Refused (ValidationError) when it can't be read."""
+    if not isinstance(c, dict):
+        raise ValidationError(f'Connector {i}: not one Osmia can read.')
+    designator = designator or _text(c.get('designator'), 30)
+    if not designator:
+        raise ValidationError(f'Connector {i}: give its "designator" (J1, X3).')
+    if device.connectors.filter(designator__iexact=designator).exists():
+        raise ValidationError(f'Connector {designator} is there twice.')
+    side = str(c.get('side') or '').strip().lower()
+    connector = Connector(device=device, designator=designator, name=_text(c.get('name'), 200), position=position,
+                          side=side if side in SIDES else '')
+    connector.used = used(c.get('family') or c.get('definition'), f'connector {designator}')
+    connector.save()
+    numbers, sets = set(), {}
+    pins = c.get('pins') or []
+    if not isinstance(pins, list):
+        raise ValidationError(f'Connector {designator}: its "pins" are a list.')
+    if not pins:   # none given: a pin for each contact of its family's face
+        from inventory.faces import contact_numbers
+        pins = contact_numbers(connector.used)
+    for j, p in enumerate(pins, 1):
+        if not isinstance(p, dict):
+            p = {'number': p}   # (just its numbers)
+        where = f'Connector {designator}, pin {j}'
+        pin = _text(p.get('number'), 20)
+        if not pin:
+            raise ValidationError(f'{where}: give its "number".')
+        if pin.lower() in numbers:
+            raise ValidationError(f'Connector {designator}: pin {pin} is there twice.')
+        numbers.add(pin.lower())
+        wire_set = _text(p.get('set'), 20)
+        kind = next((t for t in SET_TYPES if t.lower() == _text(p.get('set_type'), 30).lower()), None)
+        if p.get('set_type') and kind is None:
+            raise ValidationError(f'{where}: "{p.get("set_type")}" is not a set type ({", ".join(SET_TYPES)}).')
+        kind = kind or 'Straight'
+        if wire_set and sets.setdefault(wire_set, kind) != kind:
+            raise ValidationError(f'Connector {designator}, set {wire_set}: its pins go together in one way, '
+                                  f'not {sets[wire_set]} and {kind}.')
+        Pin.objects.create(connector=connector, number=pin, signal=_text(p.get('signal'), 100),
+                           wire_set=wire_set, set_type=kind if wire_set else 'Straight',
+                           wire_group=_text(p.get('group'), 40), description=_text(p.get('description'), 200))
+    return connector
+
+
+def _finder(unknown):
+    def used(text, where):
+        text = _text(text, 100)
+        if not text:
+            return None
+        found = definition_or_family(with_gender(text))
+        if found is None:
+            unknown.setdefault(text, where)
+        return found
+    return used
+
+
+def export_connector(connector):
+    """One connector as a file's data (``import_connectors`` takes it in, onto any device)."""
+    return {'kind': CONNECTOR_KIND, 'version': 1, **_connector_data(connector)}
+
+
+def _connector_data(c):
+    return {**_keep((('designator', c.designator), ('name', c.name), ('family', c.used_name), ('side', c.side))),
+            'pins': [_keep((('number', p.number), ('signal', p.signal), ('set', p.wire_set),
+                            ('set_type', p.set_type if p.wire_set else ''), ('group', p.wire_group),
+                            ('description', p.description))) for p in c.ordered_pins()]}
+
+
+def import_connectors(device, data):
+    """Connectors from a file added to ``device``: a connector file (one connector, as in a device file's
+    "connectors"), a list of them, or a device file (its connectors). A designator the device has already: the next
+    free one (J1 taken: J2). Returns (connectors made, notes); refused, with nothing made, when one can't be read."""
+    from .views import free_designator
+    if isinstance(data, list):
+        found = data
+    elif isinstance(data, dict) and isinstance(data.get('connectors'), list) and data.get('kind') in (None, KIND):
+        found = data['connectors']
+    elif isinstance(data, dict) and data.get('kind') in (None, CONNECTOR_KIND) and ('pins' in data or 'designator' in data):
+        found = [data]
+    else:
+        raise ValidationError('That is not a connector file.')
+    if not found:
+        raise ValidationError('There is no connector in that file.')
+    unknown, made = {}, []
+    used = _finder(unknown)
+    with transaction.atomic():
+        for i, c in enumerate(found, 1):
+            wanted = _text(c.get('designator'), 30) if isinstance(c, dict) else ''
+            made.append(_make_connector(device, c, i, device.connectors.count(), used,
+                                        designator=free_designator(device, wanted) if wanted else None))
+    notes = [f'"{text}" ({where}) is no family or item number Osmia knows; left out.' for text, where in unknown.items()]
+    return made, notes
 
 
 def import_device(data):
@@ -135,15 +240,7 @@ def import_device(data):
     if number and Device.objects.filter(number__iexact=number).exists():
         raise ValidationError(f'There is already a device {number}.')
     unknown = {}
-
-    def used(text, where):
-        text = _text(text, 100)
-        if not text:
-            return None
-        found = definition_or_family(with_gender(text))
-        if found is None:
-            unknown.setdefault(text, where)
-        return found
+    used = _finder(unknown)
 
     origin = str(data.get('origin') or '').strip().lower().replace('-', '_').replace(' ', '_')
     origin = {'in_house': 'in_house', 'inhouse': 'in_house', 'external': 'external', 'bought': 'external'}.get(origin, 'in_house')
@@ -153,48 +250,7 @@ def import_device(data):
                         notes=str(data.get('notes') or ''), colour=COLOURS[Device.objects.count() % len(COLOURS)])
         device.used = used(data.get('definition'), 'the device')
         device.save()
-        taken = set()
         for i, c in enumerate(data.get('connectors') or [], 1):
-            if not isinstance(c, dict):
-                raise ValidationError(f'Connector {i}: not one Osmia can read.')
-            designator = _text(c.get('designator'), 30)
-            if not designator:
-                raise ValidationError(f'Connector {i}: give its "designator" (J1, X3).')
-            if designator.lower() in taken:
-                raise ValidationError(f'Connector {designator} is there twice.')
-            taken.add(designator.lower())
-            side = str(c.get('side') or '').strip().lower()
-            connector = Connector(device=device, designator=designator, name=_text(c.get('name'), 200), position=i - 1,
-                                  side=side if side in SIDES else '')
-            connector.used = used(c.get('family') or c.get('definition'), f'connector {designator}')
-            connector.save()
-            numbers, sets = set(), {}
-            pins = c.get('pins') or []
-            if not isinstance(pins, list):
-                raise ValidationError(f'Connector {designator}: its "pins" are a list.')
-            if not pins:   # none given: a pin for each contact of its family's face
-                from inventory.faces import contact_numbers
-                pins = contact_numbers(connector.used)
-            for j, p in enumerate(pins, 1):
-                if not isinstance(p, dict):
-                    p = {'number': p}   # (just its numbers)
-                where = f'Connector {designator}, pin {j}'
-                pin = _text(p.get('number'), 20)
-                if not pin:
-                    raise ValidationError(f'{where}: give its "number".')
-                if pin.lower() in numbers:
-                    raise ValidationError(f'Connector {designator}: pin {pin} is there twice.')
-                numbers.add(pin.lower())
-                wire_set = _text(p.get('set'), 20)
-                kind = next((t for t in SET_TYPES if t.lower() == _text(p.get('set_type'), 30).lower()), None)
-                if p.get('set_type') and kind is None:
-                    raise ValidationError(f'{where}: "{p.get("set_type")}" is not a set type ({", ".join(SET_TYPES)}).')
-                kind = kind or 'Straight'
-                if wire_set and sets.setdefault(wire_set, kind) != kind:
-                    raise ValidationError(f'Connector {designator}, set {wire_set}: its pins go together in one way, '
-                                          f'not {sets[wire_set]} and {kind}.')
-                Pin.objects.create(connector=connector, number=pin, signal=_text(p.get('signal'), 100),
-                                   wire_set=wire_set, set_type=kind if wire_set else 'Straight',
-                                   wire_group=_text(p.get('group'), 40), description=_text(p.get('description'), 200))
+            _make_connector(device, c, i, i - 1, used)
     notes = [f'"{text}" ({where}) is no family or item number Osmia knows; left out.' for text, where in unknown.items()]
     return device, notes

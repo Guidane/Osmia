@@ -21,3 +21,24 @@ class PinSignalPopupTests(BrowserTestCase):
         page.wait_for_load_state('networkidle')
         pin.refresh_from_db()
         self.assertEqual(pin.signal, 'CAN_H')
+
+
+class PinSortTests(BrowserTestCase):
+    """The pins in view (not Edit) sorted by the column clicked: again, the other way; numbers as numbers (2 before
+    10), blanks last."""
+    def test_by_signal_and_by_pin(self):
+        device = Device.objects.create(number='D-2', name='Board')
+        j1 = Connector.objects.create(device=device, designator='J1')
+        for n, sig in (('1', 'TX'), ('2', ''), ('10', 'GND'), ('3', 'RX')):
+            Pin.objects.create(connector=j1, number=n, signal=sig)
+        page = self.go(device.get_absolute_url() + f'?connector={j1.pk}')
+        pins = lambda: [t.strip() for t in page.locator('table[data-pins] tr[data-pin] td:first-child').all_inner_texts()]
+        page.click('table[data-pins] th:has-text("Signal")')
+        self.assertEqual(pins(), ['10', '3', '1', '2'])                                 # GND, RX, TX; the blank last
+        page.click('table[data-pins] th:has-text("Signal")')
+        self.assertEqual(pins(), ['1', '3', '10', '2'])                                 # the other way; blank still last
+        page.click('table[data-pins] th:has-text("Pin")')
+        self.assertEqual(pins(), ['1', '2', '3', '10'])                                 # 2 before 10
+        page.click('table[data-pins] th:has-text("Pin")')
+        self.assertEqual(pins(), ['10', '3', '2', '1'])
+        expect(page.locator('table[data-pins] th.sort-down')).to_have_text('Pin')

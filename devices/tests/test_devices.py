@@ -311,3 +311,113 @@ class ConnectorLeftTests(DeviceBase):
         self.client.post(reverse('devices:save_version', args=[self.controller.pk]), {'note': 'first'})
         page = self.client.get(self.controller.get_absolute_url() + f'?connector={self.j1.pk}')
         self.assertContains(page, 'Nothing new to save')
+
+
+class LinkedConnectorTests(DeviceBase):
+    """A linked connector: a copy of another of the device sharing its pinout; its pins changed (on either one), the
+    other's too; made a normal connector again, its pins its own; the source archived, the others stay linked."""
+    def _save_pins(self, connector, changes, new=None):
+        post = {}
+        for p in connector.pins.all():
+            post.update({f'number_{p.pk}': p.number, f'signal_{p.pk}': changes.get(p.number, p.signal), f'group_{p.pk}': p.wire_group,
+                         f'description_{p.pk}': p.description})
+            if p.number in changes.get('gone', ()):
+                post[f'gone_{p.pk}'] = '1'
+        if new:
+            post.update({'new': '1', 'number_new0': new[0], 'signal_new0': new[1]})
+        return self.client.post(reverse('devices:pins', args=[self.controller.pk, connector.pk]), post, follow=True)
+
+    def signals(self, connector):
+        return {p.number: p.signal for p in connector.pins.all()}
+
+    def test_linked_copy_shares_its_pinout_and_can_be_made_normal(self):
+        self.client.post(reverse('devices:connector_duplicate', args=[self.controller.pk, self.j1.pk]), {'linked': '1'})
+        j2 = Connector.objects.get(device=self.controller, designator='J2')
+        self.assertEqual(j2.linked, self.j1)
+        self.assertEqual(self.signals(j2), self.signals(self.j1))
+        page = self.client.get(self.controller.get_absolute_url() + f'?connector={j2.pk}')
+        self.assertContains(page, 'data-linked')                                    # said on its card, with the way out
+        self.assertContains(page, 'Make it a normal connector')
+        page = self._save_pins(j2, {'6': 'CAN_H', 'gone': ['7']}, new=('8', 'Shield'))   # changed on the copy …
+        self.assertContains(page, 'and of J1 (linked)')
+        self.assertEqual(self.signals(self.j1), {'1': '+24 V', '2': '0 V', '6': 'CAN_H', '8': 'Shield'})   # … the source too
+        self._save_pins(self.j1, {'1': '+12 V'})                                    # and the other way
+        self.assertEqual(self.signals(j2)['1'], '+12 V')
+        page = self.client.post(reverse('devices:connector_unlink', args=[self.controller.pk, j2.pk]), follow=True)
+        self.assertContains(page, 'normal connector now')
+        j2.refresh_from_db()
+        self.assertIsNone(j2.linked)
+        self._save_pins(j2, {'1': '+5 V'})                                          # its own now
+        self.assertEqual(self.signals(self.j1)['1'], '+12 V')
+        self.assertEqual(self.signals(j2)['1'], '+5 V')
+
+    def test_the_source_unlinked_or_archived_the_rest_stay_linked(self):
+        for _ in range(2):
+            self.client.post(reverse('devices:connector_duplicate', args=[self.controller.pk, self.j1.pk]), {'linked': '1'})
+        j2, j3 = (Connector.objects.get(device=self.controller, designator=d) for d in ('J2', 'J3'))
+        self.assertEqual((j2.linked, j3.linked), (self.j1, self.j1))
+        self.assertEqual([c.designator for c in j3.link_set()], ['J1', 'J2', 'J3'])
+        self.client.post(reverse('devices:connector_delete', args=[self.controller.pk, self.j1.pk]))   # the source archived
+        j2.refresh_from_db(), j3.refresh_from_db()
+        self.assertIsNone(j2.linked)
+        self.assertEqual(j3.linked, j2)                                             # J2 and J3 still one pinout
+        self._save_pins(j3, {'2': 'GND'})
+        self.assertEqual(self.signals(j2)['2'], 'GND')
+
+    def test_a_version_keeps_its_links(self):
+        self.client.post(reverse('devices:connector_duplicate', args=[self.controller.pk, self.j1.pk]), {'linked': '1'})
+        self.client.post(reverse('devices:save_version', args=[self.controller.pk]), {'note': 'linked'})
+        j2 = Connector.objects.get(device=self.controller, designator='J2')
+        j2.unlink()
+        self.client.post(reverse('devices:restore', args=[self.controller.pk, 1]))
+        j2.refresh_from_db()
+        self.assertEqual(j2.linked, self.j1)
+
+
+class ConnectorImportTests(DeviceBase):
+    """A connector added to a device from a JSON file: one connector, a device file's connectors; a designator taken
+    already: the next free one; a broken file: nothing made; ⬇ JSON of a connector taken in again."""
+    def upload(self, data, name='c.json'):
+        import json
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        return self.client.post(reverse('devices:connectors_import', args=[self.controller.pk]),
+                                {'file': SimpleUploadedFile(name, body, 'application/json')}, follow=True)
+
+    def test_one_connector_its_pins_and_a_taken_designator(self):
+        page = self.upload({'kind': 'osmia connector', 'designator': 'J1', 'name': 'CAN 2',
+                            'pins': [{'number': '2', 'signal': 'CAN_L', 'set': 'CAN', 'set_type': 'twisted', 'group': 'Bus'},
+                                     {'number': '7', 'signal': 'CAN_H', 'set': 'CAN', 'set_type': 'Twisted', 'group': 'Bus'}]})
+        made = Connector.objects.get(device=self.controller, designator='J2')       # J1 there already: J2
+        self.assertContains(page, 'Added from c.json: J2')
+        self.assertEqual(made.name, 'CAN 2')
+        self.assertEqual([(p.number, p.signal, p.wire_set, p.set_type, p.wire_group) for p in made.ordered_pins()],
+                         [('2', 'CAN_L', 'CAN', 'Twisted', 'Bus'), ('7', 'CAN_H', 'CAN', 'Twisted', 'Bus')])
+
+    def test_a_device_files_connectors_and_a_round_trip(self):
+        import json
+        exported = json.loads(self.client.get(self.controller.get_absolute_url() + f'?json=1&connector={self.j1.pk}').content)
+        self.assertEqual(exported['kind'], 'osmia connector')
+        self.upload(exported)
+        j2 = Connector.objects.get(device=self.controller, designator='J2')
+        self.assertEqual({p.number: p.signal for p in j2.pins.all()}, {p.number: p.signal for p in self.j1.pins.all()})
+        self.upload({'kind': 'osmia device', 'name': 'Other', 'connectors': [{'designator': 'X1', 'pins': ['1', '2']},
+                                                                              {'designator': 'X2', 'pins': [{'number': '1', 'signal': 'GND'}]}]})
+        self.assertEqual(sorted(self.controller.connectors.values_list('designator', flat=True)), ['J1', 'J2', 'X1', 'X2'])
+
+    def test_a_broken_file_makes_nothing(self):
+        before = Connector.objects.count()
+        page = self.upload(b'not json')
+        self.assertContains(page, 'not a connector file')
+        page = self.upload({'kind': 'osmia connector', 'designator': 'J5', 'pins': [{'number': '1'}, {'number': '1'}]})
+        self.assertContains(page, 'pin 1 is there twice')
+        page = self.upload({'kind': 'something else'})
+        self.assertContains(page, 'not a connector file')
+        self.assertEqual(Connector.objects.count(), before)
+
+    def test_the_button_on_the_device(self):
+        page = self.client.get(self.controller.get_absolute_url())
+        self.assertContains(page, reverse('devices:connectors_import', args=[self.controller.pk]))
+        page = self.client.get(self.controller.get_absolute_url() + f'?connector={self.j1.pk}')
+        self.assertContains(page, f'?json=1&amp;connector={self.j1.pk}')

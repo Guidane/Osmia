@@ -39,10 +39,12 @@
         <span class="spacer"></span>
         <a class="btn small" href="{% url 'devices:pins' device.pk picked.pk %}">Pins</a>
         <form method="post" action="{% url 'devices:connector_duplicate' device.pk picked.pk %}">{% csrf_token %}<button class="btn small" title="Another one like it on this device, with its pins">⧉ Duplicate</button></form>
+        <form method="post" action="{% url 'devices:connector_duplicate' device.pk picked.pk %}">{% csrf_token %}<input type="hidden" name="linked" value="1"><button class="btn small" title="Another one like it on this device that shares its pinout: one changed, the other too" data-linked-copy>🔗 Linked copy</button></form>
+        <a class="btn small" href="?json=1&amp;connector={{ picked.pk }}" title="This connector as a file, to add to another device (⬆ Connector JSON)">⬇ JSON</a>
         <a class="btn small ghost" href="{% url 'devices:connector_edit' device.pk picked.pk %}">Change</a>
         <form method="post" action="{% url 'devices:connector_delete' device.pk picked.pk %}" data-confirm="Archive {{ picked.designator }}, with its pins? (It is kept in the Archive, to restore.)">{% csrf_token %}<button class="btn small ghost" title="Archive">🗄</button></form></div>
       <table class="list compact" data-pins>
-        <tr><th>Pin</th><th>Signal</th><th>Group</th><th>Set</th><th>Description</th></tr>
+        <tr><th data-sort title="Sort by pin">Pin</th><th data-sort title="Sort by signal">Signal</th><th data-sort title="Sort by group">Group</th><th data-sort title="Sort by set">Set</th><th data-sort title="Sort by description">Description</th></tr>
         {% for p in pins %}<tr data-pin="{{ p.number }}" tabindex="0"><td>{{ p.number }}</td><td>{{ p.signal }}</td><td class="small">{{ p.wire_group }}</td><td class="small">{% if p.wire_set %}{{ p.wire_set }} · {{ p.set_type|lower }}{% endif %}</td><td class="small muted">{{ p.description }}</td></tr>
         {% empty %}<tr><td colspan="5" class="empty small">No pins yet.</td></tr>{% endfor %}
       </table>
@@ -60,11 +62,13 @@
     </section>
   {% else %}
     <section class="card flush">
-      <div class="card-head"><h3>Connectors</h3><span class="spacer"></span><a class="btn small" href="{% url 'devices:connectors_copy' device.pk %}">Copy connectors</a><a class="btn small" href="{% url 'devices:connector_new' device.pk %}">＋ Connector</a></div>
+      <div class="card-head"><h3>Connectors</h3><span class="spacer"></span><a class="btn small" href="{% url 'devices:connectors_copy' device.pk %}">Copy connectors</a>
+        <form method="post" action="{% url 'devices:connectors_import' device.pk %}" enctype="multipart/form-data" class="inline-form">{% csrf_token %}
+          <label class="btn small" title="A connector from a JSON file (⬇ JSON on a connector gives one; a device file's connectors too): its format is under Devices › ⬆ Import's format">⬆ Connector JSON<input type="file" name="file" accept=".json,application/json" hidden data-connector-file></label></form><a class="btn small" href="{% url 'devices:connector_new' device.pk %}">＋ Connector</a></div>
       <table class="list browser-list">
         <tr><th>Connector</th><th>Name</th><th>Item definition or family</th><th class="num">Pins</th><th>Plugged in</th></tr>
         {% for c, pins, ends in connectors %}<tr data-row="{{ c.pk }}" data-brief-url="{% url 'devices:connector_brief' device.pk c.pk %}" class="{% if row.pk == c.pk %}on{% endif %}" tabindex="0">
-          <td><a href="?connector={{ c.pk }}"><b>{{ c.designator }}</b></a></td><td>{{ c.name }}</td><td class="small">{{ c.used_name|default:"" }}</td>
+          <td><a href="?connector={{ c.pk }}"><b>{{ c.designator }}</b></a>{% if c.linked_id or c.links.exists %} <span title="Linked: shares its pinout with another connector">🔗</span>{% endif %}</td><td>{{ c.name }}</td><td class="small">{{ c.used_name|default:"" }}</td>
           <td class="num">{{ pins|length }}</td>
           <td class="small">{% for e in ends %}<a href="{{ e.harness.get_absolute_url }}">{{ e.harness.number }}</a> {{ e.designator }}{% if not forloop.last %} · {% endif %}{% endfor %}</td></tr>
         {% empty %}<tr><td colspan="5" class="empty small">No connectors yet.</td></tr>{% endfor %}
@@ -119,5 +123,29 @@
   }
   document.addEventListener('brief', draw);
   draw();
+})();
+document.querySelectorAll('[data-connector-file]').forEach(function (input) {   // the file picked: sent straight away
+  input.addEventListener('change', function () { if (input.files.length) input.form.submit(); });
+});
+(function () {   // the pins in view: sorted by the column clicked (again: the other way), numbers as numbers (2 before 10),
+  // blanks last; the order not kept (back to pin order on the next visit)
+  var table = document.querySelector('table[data-pins]');
+  if (!table) return;
+  var by = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  var heads = table.querySelectorAll('th[data-sort]');
+  heads.forEach(function (th, col) {
+    th.addEventListener('click', function () {
+      var down = th.classList.contains('sort-up');
+      heads.forEach(function (h) { h.classList.remove('sort-up', 'sort-down'); });
+      th.classList.add(down ? 'sort-down' : 'sort-up');
+      var rows = Array.prototype.slice.call(table.querySelectorAll('tr[data-pin]'));
+      var text = function (tr, c) { return tr.children[c].textContent.trim(); };
+      rows.map(function (tr, i) { return [tr, i]; }).sort(function (x, y) {
+        var a = text(x[0], col), b = text(y[0], col);
+        if (!a !== !b) return a ? -1 : 1;   // (blanks last, either way)
+        return (down ? -1 : 1) * by.compare(a, b) || x[1] - y[1];   // (alike: as they were)
+      }).forEach(function (x) { x[0].parentNode.appendChild(x[0]); });
+    });
+  });
 })();
 </script>{% endblock %}

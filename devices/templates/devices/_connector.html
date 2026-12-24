@@ -3,11 +3,14 @@
   <div class="brief-head"><h3><a href="{{ connector.device.get_absolute_url }}?connector={{ connector.pk }}">{{ connector.designator }}</a> <span class="muted small">{{ connector.name }}</span></h3>
     <span class="spacer"></span><a class="btn small" href="{% url 'devices:pins' connector.device_id connector.pk %}">Pins</a>
     <form method="post" action="{% url 'devices:connector_duplicate' connector.device_id connector.pk %}">{% csrf_token %}<button class="btn small" title="Another one like it on this device, with its pins">⧉ Duplicate</button></form>
+    <form method="post" action="{% url 'devices:connector_duplicate' connector.device_id connector.pk %}">{% csrf_token %}<input type="hidden" name="linked" value="1"><button class="btn small" title="Another one like it on this device that shares its pinout: one changed, the other too" data-linked-copy>🔗 Linked copy</button></form>
     <a class="btn small ghost" href="{% url 'devices:connector_edit' connector.device_id connector.pk %}">Change</a></div>
   {% if pins %}<div class="connector-face"><svg class="pinout-drawing" data-face></svg></div>{{ face|json_script:"connector-face" }}{% endif %}
   <dl class="details">
     {% if connector.used %}<dt>Connector</dt><dd><a href="{{ connector.used.get_absolute_url }}">{{ connector.used }}</a></dd>{% endif %}
     <dt>Pins</dt><dd>{{ pins|length }}</dd>
+    {% with others=connector.others %}{% if others %}<dt>Linked</dt><dd data-linked>🔗 shares its pinout with {% for o in others %}<a href="{{ o.device.get_absolute_url }}?connector={{ o.pk }}">{{ o.designator }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+      <form method="post" action="{% url 'devices:connector_unlink' connector.device_id connector.pk %}" data-confirm="Make {{ connector.designator }} a normal connector? Its pins stay as they are, but no longer change with {% for o in others %}{{ o.designator }}{% if not forloop.last %}, {% endif %}{% endfor %}.">{% csrf_token %}<button class="btn small ghost" data-unlink title="Its pins its own from now on">Make it a normal connector</button></form></dd>{% endif %}{% endwith %}
     {% if ends %}<dt>Plugged in</dt><dd>{% for e in ends %}<a href="{{ e.harness.get_absolute_url }}">{{ e.harness.number }} {{ e.designator }}</a> {% if e.harness.setup %}<span class="muted small">({{ e.harness.setup|link }})</span>{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}
   </dl>
 </div>

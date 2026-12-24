@@ -148,12 +148,13 @@ def device(request, pk):
     item = get_object_or_404(Device.objects.select_related('definition', 'family'), pk=pk)
     if request.GET.get('export'):
         return csvfile.download(item.number, [('Pins', PIN_HEAD, _pin_rows([item]))])
-    if request.GET.get('json'):   # as a file to take in again (into another Osmia)
+    if request.GET.get('json'):   # as a file to take in again (into another Osmia); one connector (&connector=) too
         from django.http import JsonResponse
 
-        from .transfer import export_device
-        response = JsonResponse(export_device(item), json_dumps_params={'indent': 1, 'ensure_ascii': False})
-        name = ''.join(ch for ch in f'{item.number} {item.name}' if ch not in '\\/:*?"<>|').strip()[:100]
+        from .transfer import export_connector, export_device
+        one = item.connectors.filter(pk=request.GET.get('connector') or 0).first()
+        response = JsonResponse(export_connector(one) if one else export_device(item), json_dumps_params={'indent': 1, 'ensure_ascii': False})
+        name = ''.join(ch for ch in (f'{item.number} {one.designator}' if one else f'{item.number} {item.name}') if ch not in '\\/:*?"<>|').strip()[:100]
         response['Content-Disposition'] = f'attachment; filename="{name}.json"'
         return response
     connectors = list(item.connectors.select_related('definition', 'family', 'branch').prefetch_related('pins'))
@@ -163,7 +164,9 @@ def device(request, pk):
     show = 'connector' if picked else 'assets' if request.GET.get('show') == 'assets' else 'device'
     units = list(item.records.select_related('location', 'keeper', 'holder'))
     nodes = [browse.node(item.number, '?', len(connectors), show == 'device', open=True)]
-    nodes += [browse.node(f'{c.designator} {c.name}'.strip(), f'?connector={c.pk}', len(pins[c.pk]), picked == c, 1) for c in connectors]
+    sources = {c.linked_id for c in connectors if c.linked_id}   # (linked: 🔗 by its name)
+    nodes += [browse.node(f'{c.designator} {c.name}{" 🔗" if c.linked_id or c.pk in sources else ""}'.strip(), f'?connector={c.pk}',
+                          len(pins[c.pk]), picked == c, 1) for c in connectors]
     nodes.append(browse.node('Assets', '?show=assets', len(units), show == 'assets'))
     context = {'device': item, 'show': show, 'nodes': nodes, 'picked': picked,
                'connectors': [(c, pins[c.pk], plugged.get(c.pk, [])) for c in connectors],
@@ -237,11 +240,18 @@ def _copy_connector(source, device):
 @login_required
 @require_POST
 def connector_duplicate(request, pk, connector):
-    """A connector of the device once more (another J1 for a second bus), with its pins: as the next free designator."""
+    """A connector of the device once more (another J1 for a second bus), with its pins: as the next free designator.
+    Linked (``linked``): the two share one pinout from then on (one changed, the other too)."""
     source = get_object_or_404(Connector, pk=connector, device_id=pk)
     with transaction.atomic():
         made = _copy_connector(source, source.device)
-    messages.success(request, f'{source.designator} is duplicated as {made.designator}, with its pins.')
+        if request.POST.get('linked'):
+            made.linked = source.source()
+            made.save(update_fields=['linked'])
+    if made.linked_id:
+        messages.success(request, f'{made.designator} is a linked copy of {source.designator}: they share one pinout.')
+    else:
+        messages.success(request, f'{source.designator} is duplicated as {made.designator}, with its pins.')
     return redirect(f'{source.device.get_absolute_url()}?connector={made.pk}')
 
 
@@ -264,9 +274,51 @@ def connectors_copy(request, pk):
 
 @login_required
 @require_POST
+def connectors_import(request, pk):
+    """Connectors from a file (``transfer.FORMAT``: one connector, a list, or a device file's) added to the device."""
+    import json
+
+    from .transfer import import_connectors
+    item = get_object_or_404(Device, pk=pk)
+    sent = request.FILES.get('file')
+    try:
+        if sent is None:
+            raise ValidationError('Pick a connector file.')
+        try:
+            data = json.loads(sent.read().decode('utf-8-sig'))
+        except (ValueError, UnicodeDecodeError):
+            raise ValidationError('That is not a connector file (JSON).')
+        made, notes = import_connectors(item, data)
+    except ValidationError as exc:
+        errors(request, exc)
+        return redirect(item)
+    messages.success(request, f'Added from {sent.name}: {", ".join(c.designator for c in made)}.')
+    for note in notes:
+        messages.warning(request, note)
+    return redirect(f'{item.get_absolute_url()}?connector={made[0].pk}' if len(made) == 1 else item.get_absolute_url())
+
+
+@login_required
+@require_POST
+def connector_unlink(request, pk, connector):
+    """A linked connector made a normal one: its pins kept as they are, its own from now on."""
+    item = get_object_or_404(Connector, pk=connector, device_id=pk)
+    with transaction.atomic():
+        others = item.others()
+        item.unlink()
+    if others:
+        messages.success(request, f'{item.designator} is a normal connector now: its pins are its own, '
+                                  f'no longer shared with {", ".join(c.designator for c in others)}.')
+    return redirect(f'{item.device.get_absolute_url()}?connector={item.pk}')
+
+
+@login_required
+@require_POST
 def connector_delete(request, pk, connector):
     from web.archive import archived_or_said
     item = get_object_or_404(Connector, pk=connector, device_id=pk)
+    item.unlink()   # (the others linked with it stay linked with each other)
+    item.refresh_from_db()
     if archived_or_said(request, item):
         messages.success(request, f'{item.designator} is archived, with its pins (your name → Archive, to restore).')
     return redirect('devices:device', pk)
@@ -319,10 +371,12 @@ def pins(request, pk, connector):
                         item.pins.filter(wire_set=wire_set).update(set_type=one)
                     if wire_set in grouped or wire_set in was:
                         item.pins.filter(wire_set=wire_set).update(wire_group=grouped.get(wire_set, was.get(wire_set, '')))
+                item.share_pins()   # linked: the same pinout on the others
         except IntegrityError:
             messages.error(request, 'Two pins have the same number: nothing was saved.')
             return redirect(request.path)
-        messages.success(request, f'The pins of {item} are saved.')
+        others = item.others()
+        messages.success(request, f'The pins of {item} are saved' + (f', and of {", ".join(c.designator for c in others)} (linked).' if others else '.'))
         return redirect(f'{item.device.get_absolute_url()}?connector={item.pk}')
     from inventory.faces import contact_numbers
     numbered = contact_numbers(item.used) if not rows else []   # none yet (made without them): its family's contacts offered

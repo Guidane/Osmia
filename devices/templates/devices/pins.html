@@ -4,6 +4,7 @@
 {% block content %}
 <p class="small"><a href="{{ connector.device.get_absolute_url }}?connector={{ connector.pk }}">← {{ connector.device }}</a></p>
 <h1>Pins of {{ connector.designator }} <span class="muted small">{{ connector.name }}</span></h1>
+{% with others=connector.others %}{% if others %}<p class="flash" data-linked>🔗 Linked: these pins are shared with {% for o in others %}{{ o.designator }}{% if not forloop.last %}, {% endif %}{% endfor %}; saved here, they change there too.</p>{% endif %}{% endwith %}
 {% if offered %}<p class="flash">{{ connector.designator }} has no pins yet: the contacts of {{ connector.used }} are filled in below. Save keeps them (give their signals first, or take away a row's number to leave that one out).</p>{% endif %}
 <form method="post" class="card flush" id="pins">{% csrf_token %}
   <table class="list rows-form">

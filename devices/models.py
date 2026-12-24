@@ -84,6 +84,10 @@ class Device(DefinitionOrFamily):
                                              defaults={'signal': p.get('signal', ''), 'wire_set': p.get('set', ''),
                                                        'set_type': p.get('set_type', 'Straight'), 'wire_group': p.get('group', ''),
                                                        'description': p.get('description', '')})
+        by = {c.designator: c for c in self.connectors.all()}   # linked as they were (once all of them are there)
+        for designator, c in wanted.items():
+            source = by.get(c.get('linked'))
+            Connector.objects.filter(pk=by[designator].pk).update(linked=source if source and not source.linked_id else None)
 
 
 class Connector(DefinitionOrFamily):
@@ -94,6 +98,8 @@ class Connector(DefinitionOrFamily):
     position = models.PositiveIntegerField(default=0)
     side = models.CharField(max_length=6, blank=True, choices=[(s, s) for s in ('top', 'right', 'bottom', 'left')])
     along = models.FloatField(default=0.5)   # where on that side, 0 to 1 (side empty: placed by itself)
+    # a linked connector: one identical to another of the device, sharing its pinout (one of them changed: all of them)
+    linked = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='links')
 
     class Meta:
         ordering = ['position', 'designator']
@@ -102,8 +108,44 @@ class Connector(DefinitionOrFamily):
     def __str__(self):
         return f'{self.device.number} {self.designator}'
 
+    def source(self):
+        """The connector the linked ones point to (itself when it is not linked, or the one they are linked to)."""
+        return self.linked or self
+
+    def link_set(self):
+        """It and the connectors linked with it (sharing one pinout), the source first; just itself when not linked."""
+        source = self.source()
+        return [source] + sorted(source.links.all(), key=lambda c: pin_order(c.designator))
+
+    def others(self):
+        """The connectors linked with it, not itself."""
+        return [c for c in self.link_set() if c.pk != self.pk]
+
+    def share_pins(self):
+        """Its pins (numbers, signals, groups, sets, descriptions) onto the connectors linked with it: one pinout."""
+        mine = {p.number: p for p in self.pins.all()}
+        for other in self.others():
+            other.pins.exclude(number__in=mine).delete()
+            for number, p in mine.items():
+                Pin.objects.update_or_create(connector=other, number=number, defaults={
+                    'signal': p.signal, 'wire_group': p.wire_group, 'wire_set': p.wire_set, 'set_type': p.set_type,
+                    'description': p.description})
+
+    def unlink(self):
+        """A normal connector again, its pins kept as they are; the others stay linked with each other (the source
+        taken out: the first of the rest is theirs)."""
+        if self.linked_id:
+            self.linked = None
+            self.save(update_fields=['linked'])
+            return
+        rest = sorted(self.links.all(), key=lambda c: pin_order(c.designator))
+        if rest:
+            Connector.objects.filter(pk=rest[0].pk).update(linked=None)
+            Connector.objects.filter(pk__in=[c.pk for c in rest[1:]]).update(linked=rest[0])
+
     def snapshot(self):
         return {'designator': self.designator, 'name': self.name, 'definition': self.used_name,
+                **({'linked': self.linked.designator} if self.linked_id else {}),
                 'pins': [{'number': p.number, 'signal': p.signal, 'set': p.wire_set, 'set_type': p.set_type, 'description': p.description,
                           **({'group': p.wire_group} if p.wire_group else {})}   # (only when there is one: older versions have none)
                          for p in self.ordered_pins()]}
