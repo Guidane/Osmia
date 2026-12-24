@@ -421,3 +421,19 @@ class ConnectorImportTests(DeviceBase):
         self.assertContains(page, reverse('devices:connectors_import', args=[self.controller.pk]))
         page = self.client.get(self.controller.get_absolute_url() + f'?connector={self.j1.pk}')
         self.assertContains(page, f'?json=1&amp;connector={self.j1.pk}')
+
+
+class ConnectorFormatTests(DeviceBase):
+    """⬇ Format beside ⬆ Connector JSON: what a connector file holds, with this Osmia's signals and families."""
+    def test_the_format(self):
+        page = self.client.get(self.controller.get_absolute_url())
+        self.assertContains(page, reverse('devices:connector_format'))
+        text = self.client.get(reverse('devices:connector_format')).content.decode()
+        self.assertIn('# Osmia connector file', text)
+        self.assertIn('"kind": "osmia connector"', text)
+        self.assertIn('## The connector', text)
+        self.assertIn('## pins', text)
+        self.assertIn('`Twisted`', text)                                 # filled in: set types, …
+        self.assertNotIn('SIGNAL_NAMES_HERE', text)                     # … signals
+        self.assertIn('## The connector families of this Osmia', text)
+        self.assertNotIn('## The device', text)                         # (just the connector)

@@ -79,6 +79,17 @@ def device_format(request):
     return response
 
 
+@login_required
+def connector_format(request):
+    """What a connector file holds (one connector to add to a device), with this Osmia's signals and families."""
+    from django.http import HttpResponse
+
+    from .transfer import describe_connector
+    response = HttpResponse(describe_connector(), content_type='text/markdown; charset=utf-8')
+    response['Content-Disposition'] = 'attachment; filename="osmia connector format.md"'
+    return response
+
+
 PIN_HEAD = ['Device', 'Connector', 'Connector name', 'Connector item definition', 'Pin', 'Signal', 'Group', 'Set', 'Set type', 'Description']
 
 

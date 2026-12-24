@@ -64,7 +64,8 @@
     <section class="card flush">
       <div class="card-head"><h3>Connectors</h3><span class="spacer"></span><a class="btn small" href="{% url 'devices:connectors_copy' device.pk %}">Copy connectors</a>
         <form method="post" action="{% url 'devices:connectors_import' device.pk %}" enctype="multipart/form-data" class="inline-form">{% csrf_token %}
-          <label class="btn small" title="A connector from a JSON file (⬇ JSON on a connector gives one; a device file's connectors too): its format is under Devices › ⬆ Import's format">⬆ Connector JSON<input type="file" name="file" accept=".json,application/json" hidden data-connector-file></label></form><a class="btn small" href="{% url 'devices:connector_new' device.pk %}">＋ Connector</a></div>
+          <label class="btn small" title="A connector from a JSON file (⬇ JSON on a connector gives one; a device file's connectors too): its format is under Devices › ⬆ Import's format">⬆ Connector JSON<input type="file" name="file" accept=".json,application/json" hidden data-connector-file></label></form>
+        <a class="btn small ghost" href="{% url 'devices:connector_format' %}" title="What a connector file holds: to give to whoever (or whatever) makes one">⬇ Format</a><a class="btn small" href="{% url 'devices:connector_new' device.pk %}">＋ Connector</a></div>
       <table class="list browser-list">
         <tr><th>Connector</th><th>Name</th><th>Item definition or family</th><th class="num">Pins</th><th>Plugged in</th></tr>
         {% for c, pins, ends in connectors %}<tr data-row="{{ c.pk }}" data-brief-url="{% url 'devices:connector_brief' device.pk c.pk %}" class="{% if row.pk == c.pk %}on{% endif %}" tabindex="0">

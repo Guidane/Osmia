@@ -9,6 +9,7 @@ urlpatterns = [
     path('new/', views.device_form, name='new'),
     path('import/', views.device_import, name='import'),
     path('import/format/', views.device_format, name='format'),
+    path('import/connector-format/', views.connector_format, name='connector_format'),
     path('<int:pk>/', views.device, name='device'),
     path('<int:pk>/edit/', views.device_form, name='edit'),
     path('<int:pk>/delete/', views.device_delete, name='delete'),

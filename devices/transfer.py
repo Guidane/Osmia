@@ -100,9 +100,37 @@ device has already: the next free one (J2, J3, …).
 """
 
 
-def describe():
-    """``FORMAT`` with this Osmia's set types, sides and connector families filled in."""
-    text = FORMAT.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
+CONNECTOR_FORMAT = """# Osmia connector file
+
+One connector of a device (J1, X3: what a harness plugs into), with its pins, as one JSON file (UTF-8). Osmia adds
+it to a device that is there already: on the device's page, Connectors › ⬆ Connector JSON. ⬇ JSON on a connector
+gives a file of this kind to compare with.
+
+```json
+{
+  "kind": "osmia connector",
+  "version": 1,
+  "designator": "J3",
+  "name": "CAN 2",
+  "family": "D-sub 9 / pin",
+  "side": "right",
+  "pins": [
+    {"number": "2", "signal": "CAN_L", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
+    {"number": "7", "signal": "CAN_H", "set": "CAN", "set_type": "Twisted", "group": "Bus"},
+    {"number": "3", "signal": "GND"}
+  ]
+}
+```
+
+Only `designator` is needed (or `pins`); everything else may be left out. Several connectors: a list of them
+(`[{...}, {...}]`) in one file. A designator the device has already: the next free one (J3 taken: J4).
+
+"""
+
+
+def _filled(text):
+    """A format with this Osmia's set types, sides, signals and connector families filled in."""
+    text = text.replace('SET_TYPES_HERE', ', '.join(f'`{t}`' for t in SET_TYPES))
     text = text.replace('SIDES_HERE', ', '.join(f'`{s}`' for s in SIDES))
     text = text.replace('SIGNAL_NAMES_HERE', signal_names())
     from harnesses.models import signal_mates_text
@@ -114,6 +142,17 @@ def describe():
     if len(lines) == 3:
         lines.append('(none yet)')
     return text + '\n'.join(lines) + '\n'
+
+
+def describe():
+    """``FORMAT`` with this Osmia's set types, sides and connector families filled in."""
+    return _filled(FORMAT)
+
+
+def describe_connector():
+    """``CONNECTOR_FORMAT``: a connector file, its fields and its pins' as in a device file, filled in the same way."""
+    fields = FORMAT[FORMAT.index('## connectors'):].replace('## connectors', '## The connector', 1)
+    return _filled(CONNECTOR_FORMAT + fields)
 
 
 def _keep(pairs):
